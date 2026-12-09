@@ -1,5 +1,5 @@
 // Offline cache + Android share target. Nothing here talks to any server except fetching the app's own files.
-const VERSION = 'coi-v3';
+const VERSION = 'coi-v4';
 const ASSETS = ['./', 'index.html', 'app.js', 'core.mjs', 'style.css', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'fonts/hebrew.ttf',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/pdf-lib.min.js', 'vendor/fontkit.umd.min.js',

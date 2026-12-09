@@ -5,7 +5,7 @@ import * as core from './core.mjs';
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
 const $ = id => document.getElementById(id);
-const PDF_OPTS = { standardFontDataUrl: './vendor/standard_fonts/' };
+const PDF_OPTS = { standardFontDataUrl: './vendor/standard_fonts/', disableFontFace: true, useSystemFonts: false };
 
 // ---------- local storage (IndexedDB, never leaves the device) ----------
 const DB = 'coi-app', STORE = 'kv';
