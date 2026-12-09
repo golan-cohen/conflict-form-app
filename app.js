@@ -103,12 +103,9 @@ async function handleFile(file) {
     const old = core.isOldForm(formPage);
     current = { bytes, pages, formPage, old };
     $('caseNo').value = core.findCaseNumber(pages, formPage);
-    $('judgeWrap').hidden = !old;
-    $('judge').value = old ? core.guessJudge(pages, formPage) : '';
     await render();
     let msg = `נמצא בעמוד ${formPage.index + 1}.`;
     if (!$('caseNo').value) msg += ' לא מצאתי מספר תיק, נא להקליד.';
-    if (old) msg += ' זה הטופס הישן: נא לוודא את שם השופט.';
     alertStatus(msg + ' בדקו את התצוגה ושתפו.');
   } catch (err) {
     console.error(err); alertStatus('שגיאה בעיבוד הקובץ: ' + err.message);
@@ -119,7 +116,7 @@ async function render() {
   if (!current) return;
   if (!fontBytes) fontBytes = new Uint8Array(await (await fetch('fonts/hebrew.ttf')).arrayBuffer());
   if (!measureFont) measureFont = fontkit.create(fontBytes);
-  const t = core.computeTargets(current.formPage, { name: settings.name, id: settings.id, judge: $('judge').value.trim() },
+  const t = core.computeTargets(current.formPage, { name: settings.name, id: settings.id, judge: '' },
     s => measureFont.layout(s).advanceWidth);
   const sigW = t.sig ? Math.max(95, t.sig.size * 9) * settings.sigScale / 100 : 0;
   outBytes = await core.buildOutput({ PDFLib, fontkit }, current.bytes, current.formPage.index, t, fontBytes, settings.sig, sigW);
@@ -141,7 +138,7 @@ async function drawPreview(bytes) {
 }
 
 let timer;
-for (const id of ['caseNo', 'judge']) $(id).addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
+for (const id of ['caseNo']) $(id).addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
 
 $('filePick').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFile(f); e.target.value = ''; });
 
