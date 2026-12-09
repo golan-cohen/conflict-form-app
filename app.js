@@ -1,0 +1,179 @@
+import * as pdfjs from './vendor/pdf.min.mjs';
+const PDFLib = window.PDFLib, fontkit = window.fontkit;
+import * as core from './core.mjs';
+
+pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
+
+const $ = id => document.getElementById(id);
+const PDF_OPTS = { standardFontDataUrl: './vendor/standard_fonts/' };
+
+// ---------- local storage (IndexedDB, never leaves the device) ----------
+const DB = 'coi-app', STORE = 'kv';
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function kvGet(k) { const db = await idb(); return new Promise(r => { const q = db.transaction(STORE).objectStore(STORE).get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(undefined); }); }
+async function kvSet(k, v) { const db = await idb(); return new Promise((r, j) => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(v, k); t.oncomplete = r; t.onerror = () => j(t.error); }); }
+async function kvClear() { const db = await idb(); return new Promise(r => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).clear(); t.oncomplete = r; }); }
+
+// ---------- signature: turn white background transparent ----------
+async function toTransparentPng(blob) {
+  const bmp = await createImageBitmap(blob);
+  const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const m = Math.min(p[i], p[i + 1], p[i + 2]);
+    if (m > 200) p[i + 3] = 0;
+    else if (m > 140) { p[i + 3] = Math.round(255 * (200 - m) / 60); p[i] = p[i + 1] = p[i + 2] = 0; }
+    else { p[i] = Math.min(p[i], 40); p[i + 1] = Math.min(p[i + 1], 40); p[i + 2] = Math.min(p[i + 2], 40); }
+  }
+  g.putImageData(d, 0, 0);
+  const out = await new Promise(r => c.toBlob(r, 'image/png'));
+  return new Uint8Array(await out.arrayBuffer());
+}
+
+// ---------- state ----------
+let settings = { name: '', id: '', sig: null, sigScale: 100 };
+let current = null; // { bytes, pages, formPage, old }
+let outBytes = null, outName = '';
+let fontBytes = null, measureFont = null;
+
+async function loadSettings() {
+  settings.name = (await kvGet('name')) || '';
+  settings.id = (await kvGet('id')) || '';
+  settings.sig = (await kvGet('sig')) || null;
+  settings.sigScale = (await kvGet('sigScale')) || 100;
+}
+function settingsReady() { return settings.name && settings.id && settings.sig; }
+
+function showSettings(show) {
+  $('viewSettings').hidden = !show; $('viewMain').hidden = show;
+  if (show) {
+    $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale;
+    showSigPreview(settings.sig);
+  }
+}
+function showSigPreview(bytes) {
+  const img = $('sigPreview');
+  if (!bytes) { img.hidden = true; return; }
+  img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' })); img.hidden = false;
+}
+
+let pendingSig = null;
+$('setSig').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  pendingSig = await toTransparentPng(f); showSigPreview(pendingSig);
+});
+$('btnSave').addEventListener('click', async () => {
+  settings.name = $('setName').value.trim(); settings.id = $('setId').value.trim();
+  settings.sigScale = Number($('setSigScale').value);
+  if (pendingSig) settings.sig = pendingSig;
+  await kvSet('name', settings.name); await kvSet('id', settings.id); await kvSet('sigScale', settings.sigScale);
+  if (settings.sig) await kvSet('sig', settings.sig);
+  pendingSig = null;
+  if (!settingsReady()) { alertStatus('חסרים פרטים: שם, ת"ז ותמונת חתימה.'); }
+  showSettings(!settingsReady());
+  if (current) await render();
+});
+$('btnWipe').addEventListener('click', async () => {
+  await kvClear(); settings = { name: '', id: '', sig: null, sigScale: 100 };
+  $('setName').value = ''; $('setId').value = ''; showSigPreview(null);
+});
+$('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
+
+function alertStatus(msg) { $('status').textContent = msg; }
+
+// ---------- processing ----------
+async function handleFile(file) {
+  if (!settingsReady()) { showSettings(true); return; }
+  $('result').hidden = true; alertStatus('מעבד את הקובץ…');
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
+    const formPage = core.findFormPage(pages);
+    if (!formPage) {
+      alertStatus('לא מצאתי בקובץ את דף ההצהרה על ניגוד עניינים. ייתכן שהקובץ סרוק כתמונה ולא כטקסט.');
+      return;
+    }
+    const old = core.isOldForm(formPage);
+    current = { bytes, pages, formPage, old };
+    $('caseNo').value = core.findCaseNumber(pages, formPage);
+    $('judgeWrap').hidden = !old;
+    $('judge').value = old ? core.guessJudge(pages, formPage) : '';
+    await render();
+    let msg = `נמצא בעמוד ${formPage.index + 1}.`;
+    if (!$('caseNo').value) msg += ' לא מצאתי מספר תיק, נא להקליד.';
+    if (old) msg += ' זה הטופס הישן: נא לוודא את שם השופט.';
+    alertStatus(msg + ' בדקו את התצוגה ושתפו.');
+  } catch (err) {
+    console.error(err); alertStatus('שגיאה בעיבוד הקובץ: ' + err.message);
+  }
+}
+
+async function render() {
+  if (!current) return;
+  if (!fontBytes) fontBytes = new Uint8Array(await (await fetch('fonts/hebrew.ttf')).arrayBuffer());
+  if (!measureFont) measureFont = fontkit.create(fontBytes);
+  const t = core.computeTargets(current.formPage, { name: settings.name, id: settings.id, judge: $('judge').value.trim() },
+    s => measureFont.layout(s).advanceWidth);
+  const sigW = t.sig ? Math.max(95, t.sig.size * 9) * settings.sigScale / 100 : 0;
+  outBytes = await core.buildOutput({ PDFLib, fontkit }, current.bytes, current.formPage.index, t, fontBytes, settings.sig, sigW);
+  const caseNo = $('caseNo').value.trim().replace(/[\\/:*?"<>|]/g, '-');
+  outName = `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`;
+  $('fileName').textContent = outName;
+  $('result').hidden = false;
+  await drawPreview(outBytes);
+}
+
+async function drawPreview(bytes) {
+  const doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false, ...PDF_OPTS }).promise;
+  const page = await doc.getPage(1);
+  const canvas = $('preview');
+  const scale = (canvas.parentElement.clientWidth * devicePixelRatio) / page.getViewport({ scale: 1 }).width;
+  const vp = page.getViewport({ scale });
+  canvas.width = vp.width; canvas.height = vp.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+}
+
+let timer;
+for (const id of ['caseNo', 'judge']) $(id).addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
+
+$('filePick').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFile(f); e.target.value = ''; });
+
+$('btnShare').addEventListener('click', async () => {
+  const file = new File([outBytes], outName, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: outName.replace(/\.pdf$/, '') }); } catch (e) { /* cancelled */ }
+  } else download();
+});
+$('btnDownload').addEventListener('click', download);
+function download() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([outBytes], { type: 'application/pdf' }));
+  a.download = outName; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// ---------- share target: file handed over by the service worker ----------
+async function takeSharedFile() {
+  if (!new URLSearchParams(location.search).has('shared')) return;
+  history.replaceState(null, '', './');
+  const cache = await caches.open('coi-shared');
+  const res = await cache.match('shared-file');
+  if (!res) return;
+  const name = decodeURIComponent(res.headers.get('x-name') || 'shared.pdf');
+  const blob = await res.blob();
+  await cache.delete('shared-file'); // don't keep the document around
+  handleFile(new File([blob], name, { type: 'application/pdf' }));
+}
+
+// ---------- start ----------
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+await loadSettings();
+showSettings(!settingsReady());
+await takeSharedFile();

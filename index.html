@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1f40d9">
+<title>טופס ניגוד עניינים</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>טופס ניגוד עניינים</h1>
+  <button id="btnSettings" class="link" type="button">הגדרות</button>
+</header>
+
+<main>
+  <section id="viewSettings" hidden>
+    <h2>הגדרות (נשמרות רק בטלפון הזה)</h2>
+    <label>שם מלא כפי שיופיע בטופס
+      <input id="setName" autocomplete="off" placeholder='לדוגמה: ד"ר ישראל ישראלי'>
+    </label>
+    <label>מספר זהות
+      <input id="setId" inputmode="numeric" autocomplete="off">
+    </label>
+    <label>תמונת חתימה וחותמת
+      <input id="setSig" type="file" accept="image/*">
+    </label>
+    <div class="sigbox"><img id="sigPreview" alt="" hidden></div>
+    <label>גודל החתימה בטופס
+      <input id="setSigScale" type="range" min="60" max="160" value="100">
+    </label>
+    <div class="row">
+      <button id="btnSave" type="button" class="primary">שמירה</button>
+      <button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button>
+    </div>
+    <p class="note">שום מידע לא נשלח לאינטרנט. הקובץ, הפרטים והחתימה מעובדים ונשמרים רק בתוך הדפדפן בטלפון.</p>
+  </section>
+
+  <section id="viewMain">
+    <label class="pick primary">בחירת קובץ PDF
+      <input id="filePick" type="file" accept="application/pdf" hidden>
+    </label>
+    <p class="note">אפשר גם לשתף קובץ PDF ישירות מוואטסאפ, מהמייל או מהקבצים אל "ניגוד עניינים".</p>
+    <p id="status" role="status"></p>
+
+    <div id="result" hidden>
+      <label>מספר תיק
+        <input id="caseNo" inputmode="text" autocomplete="off">
+      </label>
+      <label id="judgeWrap" hidden>שם השופט (בטופס הישן)
+        <input id="judge" autocomplete="off">
+      </label>
+      <div class="row">
+        <button id="btnShare" type="button" class="primary">שיתוף</button>
+        <button id="btnDownload" type="button">שמירה לטלפון</button>
+      </div>
+      <p id="fileName" class="note"></p>
+      <canvas id="preview"></canvas>
+    </div>
+  </section>
+</main>
+<script src="vendor/pdf-lib.min.js"></script>
+<script src="vendor/fontkit.umd.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
