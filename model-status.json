@@ -1,0 +1,5 @@
+{
+  "latest": "ivrit-ai/whisper-large-v3-turbo-onnx",
+  "checked": "2026-12-10",
+  "note": "Updated by the monthly check for new Hebrew transcription models. 'latest' is the best Hebrew model that runs in the browser; 'checked' is the date of the last check (YYYY-MM-DD)."
+}

@@ -1,7 +1,7 @@
 import * as pdfjs from './vendor/pdf.min.mjs';
 const PDFLib = window.PDFLib, fontkit = window.fontkit;
 import * as core from './core.mjs';
-import { isAudio, transcribeFiles, initTranscribeUI } from './transcribe.js';
+import { isAudio, transcribeFiles, initTranscribeUI, showModelStatus } from './transcribe.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -183,6 +183,7 @@ async function takeSharedFiles() {
 
 // ---------- start ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+showModelStatus();
 initTranscribeUI({ quality: () => (settings.txHigh ? 'high' : 'normal') });
 await loadSettings();
 showSettings(!settingsReady());

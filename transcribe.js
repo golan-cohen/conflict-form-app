@@ -1,5 +1,68 @@
 // Voice-message transcription UI. Audio is decoded and transcribed on the phone only.
+import { MODEL } from './model.js';
 const $ = id => document.getElementById(id);
+
+// ---------- model status: "up to date" badge and update button ----------
+// model-status.json (updated by the monthly check, after Nicole approves) names the latest browser-ready
+// Hebrew model and the date of the last check. The model in use is remembered on the device.
+const activeModel = () => localStorage.getItem('txModel') || MODEL;
+let latestStatus = null, updating = null;
+
+export async function showModelStatus() {
+  let st = null;
+  try { st = await (await fetch('model-status.json', { cache: 'no-cache' })).json(); } catch { /* offline and never fetched */ }
+  if (!st?.latest) return null;
+  latestStatus = st;
+  const d = new Date(st.checked + 'T00:00:00');
+  const when = isNaN(d) ? '' : d.toLocaleDateString('he-IL');
+  const stale = !isNaN(d) && (Date.now() - d) / 86400000 > 45;
+  const b = $('modelBadge'), t = $('modelBadgeText');
+  b.classList.remove('ok', 'new');
+  $('btnModelUpdate').hidden = true;
+  if (updating) { b.classList.add('new'); }
+  else if (updateAvailable()) {
+    b.classList.add('new');
+    t.textContent = `יש עדכון למודל התמלול: ${st.latest.split('/').pop()}. ההורדה גדולה, עדיף ב-Wi-Fi.`;
+    $('btnModelUpdate').hidden = false;
+  } else if (stale) t.textContent = `מודל התמלול לא נבדק מאז ${when}.`;
+  else { b.classList.add('ok'); t.textContent = `מודל התמלול מעודכן (נבדק ב-${when}).`; }
+  b.hidden = false;
+  return st;
+}
+function updateAvailable() { return !!latestStatus?.latest && latestStatus.latest !== activeModel(); }
+
+// Download and load the new model; switch to it only once it works. The old model's files are then removed.
+function updateModel() {
+  if (updating) return updating;
+  const target = latestStatus.latest;
+  $('btnModelUpdate').hidden = true;
+  $('modelBadgeText').textContent = 'מוריד את העדכון למודל התמלול…';
+  updating = new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject, onPartial: () => {} });
+    getWorker().postMessage({ type: 'prepare', id, model: target, quality: getQuality() });
+  }).then(() => {
+    localStorage.setItem('txModel', target);
+    updating = null; showModelStatus();
+  }, err => {
+    updating = null; showModelStatus();
+    $('modelBadgeText').textContent = 'העדכון נכשל, ממשיכים עם המודל הנוכחי. ' + err.message;
+    throw err;
+  });
+  return updating;
+}
+
+// When recordings arrive while an update is available: ask whether to update first.
+function askUpdateFirst() {
+  return new Promise(resolve => {
+    const box = $('txChoice'); box.hidden = false;
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const done = v => { box.hidden = true; $('btnUpdateFirst').onclick = $('btnUseCurrent').onclick = null; resolve(v); };
+    $('btnUpdateFirst').onclick = () => done(true);
+    $('btnUseCurrent').onclick = () => done(false);
+  });
+}
+
 const AUDIO_EXT = /\.(opus|ogg|oga|m4a|mp3|aac|wav|amr|webm|3gp|flac)$/i;
 
 export function isAudio(file) {
@@ -12,7 +75,7 @@ const pending = new Map(); // id -> { resolve, reject, onPartial }
 let queue = Promise.resolve();
 let nextId = 1;
 
-function status(msg) { $('txStatus').textContent = msg; }
+function status(msg) { $('txStatus').textContent = msg; if (updating) $('modelBadgeText').textContent = msg; }
 const mb = n => (n / 1048576).toFixed(0);
 
 function getWorker() {
@@ -27,6 +90,7 @@ function getWorker() {
       else status(m.total ? `מוריד את מודל התמלול (פעם ראשונה בלבד): ${mb(m.loaded)} מתוך ${mb(m.total)} MB` : `מוריד את מודל התמלול: ${mb(m.loaded)} MB`);
     } else if (m.type === 'ready') status((m.quality === 'high' ? 'מודל דיוק גבוה מוכן' : 'המודל מוכן') + (m.device === 'webgpu' ? ' (מעבד גרפי).' : '.'));
     else if (m.type === 'partial' && p) p.onPartial(m.text);
+    else if (m.type === 'prepared' && p) { pending.delete(m.id); p.resolve(); }
     else if (m.type === 'result' && p) { pending.delete(m.id); p.resolve({ text: m.text, chunks: m.chunks || [], conf: m.words || [] }); }
     else if (m.type === 'error' && p) { pending.delete(m.id); p.reject(new Error(m.message)); }
   };
@@ -55,7 +119,7 @@ function runOne(samples, onPartial) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject, onPartial });
-    getWorker().postMessage({ type: 'transcribe', id, audio: samples, quality: getQuality() }, [samples.buffer]);
+    getWorker().postMessage({ type: 'transcribe', id, audio: samples, quality: getQuality(), model: activeModel() }, [samples.buffer]);
   });
 }
 
@@ -181,6 +245,13 @@ export function transcribeFiles(files) {
   for (const it of items) it.ui.state.textContent = 'ממתין…';
   $('tx').scrollIntoView({ behavior: 'smooth', block: 'start' });
   queue = queue.then(async () => {
+    // check for a model update on every transcription
+    await Promise.race([showModelStatus(), new Promise(r => setTimeout(r, 3000))]);
+    if (updateAvailable() && !updating) {
+      status('יש עדכון למודל התמלול.');
+      if (await askUpdateFirst()) { try { await updateModel(); } catch { /* keep the current model */ } }
+    }
+    if (updating) { try { await updating; } catch { /* keep the current model */ } }
     for (const [i, { file, ui }] of items.entries()) {
       try {
         ui.state.textContent = 'מפענח את הקובץ…';
@@ -224,6 +295,8 @@ export function initTranscribeUI(opts = {}) {
     const all = [...$('txList').querySelectorAll('.txtext')].map(d => d.textContent.trim()).filter(Boolean).join('\n\n');
     copy(all, e.currentTarget);
   });
+  // wait for any transcription in progress, so the model isn't swapped in the middle of one
+  $('btnModelUpdate').addEventListener('click', () => { $('btnModelUpdate').hidden = true; queue = queue.then(() => updateModel().catch(() => {})); });
   $('btnPlayAll').addEventListener('click', () => playInOrder(lastBatch.length ? lastBatch : [...players]));
   $('btnClearTx').addEventListener('click', () => {
     for (const p of players) { p.audio.pause(); URL.revokeObjectURL(p.audio.src); }
