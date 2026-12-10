@@ -162,6 +162,7 @@ async function handleFile(file) {
     const old = core.isOldForm(formPage);
     current = { bytes, pages, formPage, old };
     $('caseNo').value = core.findCaseNumber(pages, formPage);
+    $('caseNoLabel').textContent = $('caseNo').value ? 'מספר תיק שזוהה:' : 'מספר תיק:';
     await render();
     let msg = `נמצא בעמוד ${formPage.index + 1}.`;
     if (!$('caseNo').value) msg += ' לא מצאתי מספר תיק, נא להקליד.';
