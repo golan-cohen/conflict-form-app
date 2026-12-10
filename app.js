@@ -58,6 +58,7 @@ function showSettings(show) {
   if (show) {
     $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale; $('setTxHigh').checked = settings.txHigh;
     showSigPreview(settings.sig);
+    showAppVersion();
   }
 }
 function showSigPreview(bytes) {
@@ -88,6 +89,61 @@ $('btnWipe').addEventListener('click', async () => {
   $('setName').value = ''; $('setId').value = ''; showSigPreview(null);
 });
 $('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
+
+// ---------- app version (shown in Settings) ----------
+// The version is the service worker's cache name (coi-vNN), so it changes with every release.
+const verNum = v => (v || '').replace(/^coi-v/, '');
+let pageVersion = null; // the version this open page was loaded with
+function askWorker(sw) {
+  return new Promise(resolve => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = e => resolve(e.data);
+    sw.postMessage('version', [ch.port2]);
+    setTimeout(() => resolve(null), 2000);
+  });
+}
+async function installedVersion() {
+  const sw = navigator.serviceWorker?.controller;
+  const v = sw && await askWorker(sw);
+  if (v) return v;
+  // older worker (no version reply) or none yet: read it from the offline cache's name
+  const ks = (await caches.keys()).filter(k => /^coi-v\d+$/.test(k)).sort((a, b) => verNum(b) - verNum(a));
+  return ks[0] || null;
+}
+async function latestVersion() {
+  try {
+    const t = await (await fetch('sw.js?v=' + Date.now(), { cache: 'no-store' })).text();
+    return t.match(/const VERSION = '([^']+)'/)?.[1] || null;
+  } catch { return null; } // offline
+}
+async function showAppVersion() {
+  const b = $('appVersion'), t = $('appVersionText'), btn = $('btnAppUpdate');
+  if (btn.disabled) return; // update in progress
+  b.classList.remove('ok', 'new'); btn.hidden = true;
+  const mine = pageVersion || (pageVersion = await installedVersion());
+  t.textContent = `גרסה ${verNum(mine) || 'לא ידועה'}. בודק אם יש חדשה…`;
+  const latest = await latestVersion();
+  const now = await installedVersion();
+  if (!latest) { t.textContent = `גרסה ${verNum(mine) || 'לא ידועה'}. אין אינטרנט, לא ניתן לבדוק עדכון.`; return; }
+  if (mine === latest) { b.classList.add('ok'); t.textContent = `גרסה ${verNum(mine)}. האפליקציה מעודכנת.`; return; }
+  b.classList.add('new'); btn.hidden = false;
+  t.textContent = now === latest
+    ? `גרסה ${verNum(mine)}. גרסה ${verNum(latest)} כבר הורדה, צריך לפתוח מחדש.`
+    : `גרסה ${verNum(mine)}. יש גרסה חדשה: ${verNum(latest)}.`;
+}
+$('btnAppUpdate').addEventListener('click', async () => {
+  const btn = $('btnAppUpdate'); btn.disabled = true;
+  $('appVersionText').textContent = 'מעדכן…';
+  const fail = () => { btn.disabled = false; $('appVersionText').textContent = 'העדכון נכשל. נסו שוב כשיש אינטרנט.'; };
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    await reg.update();
+    const sw = reg.installing || reg.waiting;
+    if (!sw) { location.reload(); return; } // new version already active: just reload
+    sw.addEventListener('statechange', () => { if (sw.state === 'redundant') fail(); });
+  } catch { fail(); }
+});
 
 function alertStatus(msg) { $('status').textContent = msg; }
 
@@ -186,6 +242,7 @@ async function takeSharedFiles() {
 
 // ---------- start ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+installedVersion().then(v => { pageVersion ??= v; });
 showModelStatus();
 initTranscribeUI({ quality: () => (settings.txHigh ? 'high' : 'normal') });
 await loadSettings();
