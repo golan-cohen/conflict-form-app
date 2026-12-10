@@ -3,7 +3,7 @@
 // Audio is passed in as raw samples from the page and never leaves this worker.
 import { pipeline, env, WhisperTextStreamer, LogitsProcessor, LogitsProcessorList } from './vendor/transformers/transformers.min.js';
 
-const MODEL = 'ivrit-ai/whisper-large-v3-turbo-onnx';
+import { MODEL } from './model.js';
 
 env.allowLocalModels = false;
 env.useBrowserCache = true; // model files are kept in Cache Storage ("transformers-cache") after the first download

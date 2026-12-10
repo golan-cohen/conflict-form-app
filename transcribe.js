@@ -1,5 +1,23 @@
 // Voice-message transcription UI. Audio is decoded and transcribed on the phone only.
+import { MODEL } from './model.js';
 const $ = id => document.getElementById(id);
+
+// ---------- "model is up to date" badge ----------
+// model-status.json (updated by the monthly check) names the latest model and the date of the last check.
+export async function showModelStatus() {
+  let st = null;
+  try { st = await (await fetch('model-status.json', { cache: 'no-cache' })).json(); } catch { /* offline: the service worker serves the last copy */ }
+  if (!st?.latest) return;
+  const d = new Date(st.checked + 'T00:00:00');
+  const when = isNaN(d) ? '' : d.toLocaleDateString('he-IL');
+  const stale = !isNaN(d) && (Date.now() - d) / 86400000 > 45;
+  const b = $('modelBadge'), t = $('modelBadgeText');
+  b.classList.remove('ok', 'new');
+  if (st.latest !== MODEL) { b.classList.add('new'); t.textContent = `יש מודל תמלול חדש יותר (${st.latest.split('/').pop()}). האפליקציה תתעדכן אליו אחרי אישור שלך.`; }
+  else if (stale) t.textContent = `מודל התמלול לא נבדק מאז ${when}.`;
+  else { b.classList.add('ok'); t.textContent = `מודל התמלול מעודכן (נבדק ב-${when}).`; }
+  b.hidden = false;
+}
 const AUDIO_EXT = /\.(opus|ogg|oga|m4a|mp3|aac|wav|amr|webm|3gp|flac)$/i;
 
 export function isAudio(file) {
