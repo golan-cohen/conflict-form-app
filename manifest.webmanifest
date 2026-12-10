@@ -16,6 +16,6 @@
     "action": "./share-target",
     "method": "POST",
     "enctype": "multipart/form-data",
-    "params": { "files": [ { "name": "file", "accept": ["application/pdf", ".pdf", "audio/*", ".opus", ".ogg", ".m4a", ".mp3", ".aac", ".wav", ".amr"] } ] }
+    "params": { "files": [ { "name": "file", "accept": ["application/pdf", ".pdf", "audio/*", "audio/ogg", "audio/opus", "application/ogg", ".opus", ".ogg", ".m4a", ".mp3", ".aac", ".wav", ".amr"] } ] }
   }
 }
