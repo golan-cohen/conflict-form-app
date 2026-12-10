@@ -106,6 +106,30 @@ let nextId = 1;
 
 let lastLoadMs = 0;
 const ENGINE_HE = { gpu16: 'מעבד גרפי', gpu: 'מעבד גרפי', cpu: 'מעבד רגיל' };
+// ---------- background: keep working when the app is left, and notify when done ----------
+const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
+function showNotifyOffer() {
+  const box = $('txNotify');
+  if (!canNotify() || Notification.permission === 'granted') { box.hidden = true; return; }
+  box.hidden = false;
+  if (Notification.permission === 'denied') {
+    box.querySelector('p').textContent = 'ההתראות לאפליקציה חסומות. אפשר להפעיל אותן בהגדרות הטלפון (אפליקציות, ניגוד עניינים, התראות).';
+    $('btnTxNotify').hidden = true;
+  }
+}
+async function notifyDone(items) {
+  if (!canNotify() || Notification.permission !== 'granted' || !document.hidden) return;
+  const texts = items.map(it => it.ui.text.textContent.trim()).filter(Boolean);
+  const title = items.length > 1 ? `${items.length} תמלולים מוכנים` : 'התמלול מוכן';
+  const body = texts.length ? texts[0].slice(0, 120) + (texts[0].length > 120 ? '…' : '') : 'לא זוהה דיבור.';
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification(title, { body, tag: 'coi-tx', renotify: true, icon: 'icon-192.png', badge: 'icon-192.png', lang: 'he', dir: 'rtl' });
+  } catch (err) { console.warn(err); }
+}
+// Holding a lock while transcribing tells the browser the page is busy, so it is less likely to freeze it in the background.
+const holdLock = fn => (navigator.locks ? navigator.locks.request('coi-transcribe', fn) : fn());
+
 function status(msg) { $('txStatus').textContent = msg; if (updating) $('modelBadgeText').textContent = msg; }
 const mb = n => (n / 1048576).toFixed(0);
 
@@ -276,8 +300,9 @@ export function transcribeFiles(files, opts = {}) {
   const items = files.map(f => ({ file: f, ui: addItem(f) }));
   for (const it of items) it.ui.state.textContent = 'ממתין…';
   $('tx').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  showNotifyOffer();
   const g = gen;
-  queue = queue.then(async () => {
+  queue = queue.then(() => holdLock(async () => {
     if (g !== gen) return;
     // check for a model update on every transcription
     await Promise.race([showModelStatus(), new Promise(r => setTimeout(r, 3000))]);
@@ -317,8 +342,10 @@ export function transcribeFiles(files, opts = {}) {
     $('btnCopyAll').hidden = $('txList').children.length < 2;
     lastBatch = items.map(it => it.ui);
     $('btnPlayAll').hidden = false;
-    playInOrder(lastBatch);
-  });
+    await notifyDone(items);
+    if (!document.hidden) playInOrder(lastBatch);
+    else document.addEventListener('visibilitychange', () => { if (g === gen) playInOrder(lastBatch); }, { once: true }); // play when the app is opened again
+  }));
 }
 
 let getQuality = () => 'normal';
@@ -336,6 +363,10 @@ export function initTranscribeUI(opts = {}) {
   });
   // wait for any transcription in progress, so the model isn't swapped in the middle of one
   $('btnModelUpdate').addEventListener('click', () => { $('btnModelUpdate').hidden = true; queue = queue.then(() => updateModel().catch(() => {})); });
+  $('btnTxNotify').addEventListener('click', async () => {
+    try { await Notification.requestPermission(); } catch { /* ignore */ }
+    showNotifyOffer();
+  });
   $('btnPlayAll').addEventListener('click', () => playInOrder(lastBatch.length ? lastBatch : [...players]));
   $('btnClearTx').addEventListener('click', async () => {
     gen++;
