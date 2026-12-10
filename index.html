@@ -2,19 +2,19 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f40d9">
-<title>טופס ניגוד עניינים</title>
+<title>מדלן AI</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>טופס ניגוד עניינים</h1>
-  <button id="btnSettings" class="link" type="button">הגדרות</button>
+  <h1>מדלן AI</h1>
+  <button id="btnSettings" class="icon" type="button" aria-label="הגדרות" title="הגדרות"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </header>
 
 <main>
@@ -41,8 +41,8 @@
       <button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button>
     </div>
     <p class="note">שום מידע לא נשלח לאינטרנט. הקובץ, הפרטים והחתימה מעובדים ונשמרים רק בתוך הדפדפן בטלפון.</p>
-    <p id="appVersion" class="badge"><span class="dot"></span><span id="appVersionText">בודק גרסה…</span>
-      <button id="btnAppUpdate" type="button" class="small" hidden>עדכון עכשיו</button></p>
+    <div id="appVersion" class="badge"><span class="dot"></span><span id="appVersionText">בודק גרסה…</span>
+      <button id="btnAppUpdate" type="button" class="small" hidden>עדכון עכשיו</button></div>
     <div id="modelBadge" class="badge" hidden><span class="dot"></span><span id="modelBadgeText"></span>
       <button id="btnModelUpdate" type="button" class="primary small" hidden>הורדת העדכון</button>
     </div>
@@ -50,13 +50,13 @@
 
   <section id="viewMain">
     <label class="pick primary">בחירת קובץ PDF
+      <small class="hint">ממלא וחותם את טופס ניגוד העניינים</small>
       <input id="filePick" type="file" accept="application/pdf" hidden>
     </label>
-    <p class="note">אפשר גם לשתף קובץ PDF ישירות מוואטסאפ, מהמייל או מהקבצים אל "ניגוד עניינים".</p>
     <p id="status" role="status"></p>
 
     <div id="result" hidden>
-      <label>מספר תיק
+      <label><span id="caseNoLabel">מספר תיק:</span>
         <input id="caseNo" inputmode="text" autocomplete="off">
       </label>
       <div class="row">
@@ -69,9 +69,9 @@
 
     <hr>
     <label class="pick">תמלול הודעות קוליות
+      <small class="hint">הופך הקלטה לטקסט, בתוך הטלפון</small>
       <input id="audioPick" type="file" accept="audio/*,.opus,.ogg,.m4a,.mp3" multiple hidden>
     </label>
-    <p class="note">אפשר גם לשתף הודעה קולית מוואטסאפ (לחיצה ארוכה, שיתוף, "ניגוד עניינים"). וואטסאפ משתף הודעה אחת בכל פעם, וכל שיתוף מתווסף לרשימה עד שלוחצים "ניקוי". התמלול נעשה בתוך הטלפון וההקלטות לא יוצאות ממנו. בפעם הראשונה יורד מודל תמלול גדול (כ-600 MB), עדיף ב-Wi-Fi.</p>
     <div id="tx" hidden>
       <p id="txStatus" role="status"></p>
       <div id="txNotify" class="choice" hidden>
