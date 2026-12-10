@@ -2,19 +2,19 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f40d9">
-<title>טופס ניגוד עניינים</title>
+<title>מדלן AI</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>טופס ניגוד עניינים</h1>
-  <button id="btnSettings" class="link" type="button">הגדרות</button>
+  <h1>מדלן AI</h1>
+  <button id="btnSettings" class="icon" type="button" aria-label="הגדרות" title="הגדרות"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </header>
 
 <main>
@@ -37,19 +37,20 @@
       <span class="note">המודל בלי דחיסה. פחות טעויות, אבל הורדה חד-פעמית של כ-1.6 GB ותמלול איטי יותר.</span>
     </label>
     <div class="row">
-      <button id="btnSave" type="button" class="primary">שמירה</button>
-      <button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button>
+      <span class="bw"><button id="btnSave" type="button" class="primary">שמירה</button><small class="hint">שומר את הפרטים בטלפון</small></span>
+      <span class="bw"><button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button><small class="hint">מוחק שם, ת"ז וחתימה</small></span>
     </div>
     <p class="note">שום מידע לא נשלח לאינטרנט. הקובץ, הפרטים והחתימה מעובדים ונשמרים רק בתוך הדפדפן בטלפון.</p>
-    <p id="appVersion" class="badge"><span class="dot"></span><span id="appVersionText">בודק גרסה…</span>
-      <button id="btnAppUpdate" type="button" class="small" hidden>עדכון עכשיו</button></p>
+    <div id="appVersion" class="badge"><span class="dot"></span><span id="appVersionText">בודק גרסה…</span>
+      <span class="bw"><button id="btnAppUpdate" type="button" class="small" hidden>עדכון עכשיו</button><small class="hint">מתקין את הגרסה החדשה</small></span></div>
     <div id="modelBadge" class="badge" hidden><span class="dot"></span><span id="modelBadgeText"></span>
-      <button id="btnModelUpdate" type="button" class="primary small" hidden>הורדת העדכון</button>
+      <span class="bw"><button id="btnModelUpdate" type="button" class="primary small" hidden>הורדת העדכון</button><small class="hint">מוריד מודל תמלול חדש</small></span>
     </div>
   </section>
 
   <section id="viewMain">
     <label class="pick primary">בחירת קובץ PDF
+      <small class="hint">ממלא וחותם את טופס ניגוד העניינים</small>
       <input id="filePick" type="file" accept="application/pdf" hidden>
     </label>
     <p class="note">אפשר גם לשתף קובץ PDF ישירות מוואטסאפ, מהמייל או מהקבצים אל "ניגוד עניינים".</p>
@@ -60,8 +61,8 @@
         <input id="caseNo" inputmode="text" autocomplete="off">
       </label>
       <div class="row">
-        <button id="btnShare" type="button" class="primary">שיתוף</button>
-        <button id="btnDownload" type="button">שמירה לטלפון</button>
+        <span class="bw"><button id="btnShare" type="button" class="primary">שיתוף</button><small class="hint">שולח את הטופס החתום</small></span>
+        <span class="bw"><button id="btnDownload" type="button">שמירה לטלפון</button><small class="hint">שומר את הטופס בקבצים</small></span>
       </div>
       <p id="fileName" class="note"></p>
       <canvas id="preview"></canvas>
@@ -69,6 +70,7 @@
 
     <hr>
     <label class="pick">תמלול הודעות קוליות
+      <small class="hint">הופך הקלטה לטקסט, בתוך הטלפון</small>
       <input id="audioPick" type="file" accept="audio/*,.opus,.ogg,.m4a,.mp3" multiple hidden>
     </label>
     <p class="note">אפשר גם לשתף הודעה קולית מוואטסאפ (לחיצה ארוכה, שיתוף, "ניגוד עניינים"). וואטסאפ משתף הודעה אחת בכל פעם, וכל שיתוף מתווסף לרשימה עד שלוחצים "ניקוי". התמלול נעשה בתוך הטלפון וההקלטות לא יוצאות ממנו. בפעם הראשונה יורד מודל תמלול גדול (כ-600 MB), עדיף ב-Wi-Fi.</p>
@@ -76,13 +78,13 @@
       <p id="txStatus" role="status"></p>
       <div id="txNotify" class="choice" hidden>
         <p>אפשר לצאת מהאפליקציה בזמן התמלול ולקבל התראה כשהוא מוכן.</p>
-        <button id="btnTxNotify" type="button" class="primary small">לקבל התראה כשהתמלול מוכן</button>
+        <span class="bw"><button id="btnTxNotify" type="button" class="primary small">לקבל התראה כשהתמלול מוכן</button><small class="hint">צריך לאשר פעם אחת בלבד</small></span>
       </div>
       <div id="txChoice" class="choice" hidden>
         <p>יש עדכון למודל התמלול. לעדכן לפני התמלול?</p>
         <div class="row">
-          <button id="btnUpdateFirst" type="button" class="primary">לעדכן ואז לתמלל</button>
-          <button id="btnUseCurrent" type="button">לתמלל עם המודל הנוכחי</button>
+          <span class="bw"><button id="btnUpdateFirst" type="button" class="primary">לעדכן ואז לתמלל</button><small class="hint">הורדה גדולה, עדיף ב-Wi-Fi</small></span>
+          <span class="bw"><button id="btnUseCurrent" type="button">לתמלל עם המודל הנוכחי</button><small class="hint">מתחיל מיד</small></span>
         </div>
       </div>
       <p class="note">בסיום ההקלטות מתנגנות לפי הסדר והמילה הנשמעת מסומנת. <span class="lowtxt">מילים בכתום</span> הן מילים שהתמלול לא בטוח בהן. לחיצה על מילה מנגנת את ההקלטה משנייה לפניה.</p>
@@ -95,9 +97,9 @@
       </div>
       <ol id="txList"></ol>
       <div class="row">
-        <button id="btnPlayAll" type="button" class="primary" hidden>▶ ניגון לפי הסדר</button>
-        <button id="btnCopyAll" type="button" hidden>העתקת כל התמלולים</button>
-        <button id="btnClearTx" type="button">ניקוי</button>
+        <span class="bw"><button id="btnPlayAll" type="button" class="primary" hidden>▶ ניגון לפי הסדר</button><small class="hint">מנגן את כל ההקלטות</small></span>
+        <span class="bw"><button id="btnCopyAll" type="button" hidden>העתקת כל התמלולים</button><small class="hint">מעתיק את כל הטקסט</small></span>
+        <span class="bw"><button id="btnClearTx" type="button">ניקוי</button><small class="hint">מוחק את התמלולים מהרשימה</small></span>
       </div>
     </div>
   </section>
