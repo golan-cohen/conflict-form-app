@@ -116,6 +116,8 @@ function confidenceWords(windows) {
 // Whisper sometimes loops on silence or noise ("שירה ושירה ושירה ..."). Keep one copy of any word or
 // short phrase that loops (a word 6+ times, a phrase 4+ times in a row).
 function collapseRepeats(text) {
+  // the model emits invisible direction marks (U+202B etc.); they break copy/paste and word matching
+  text = text.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
   let w = text.trim().split(/\s+/);
   for (let n = 1; n <= 4; n++) {
     const out = [];
@@ -136,7 +138,7 @@ async function transcribe(id, audio) {
   try {
     opts.streamer = new WhisperTextStreamer(asr.tokenizer, {
       skip_prompt: true,
-      callback_function: t => { partial += t; postMessage({ type: 'partial', id, text: partial }); },
+      callback_function: t => { partial += t.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ''); postMessage({ type: 'partial', id, text: partial }); },
     });
   } catch { /* streaming is optional */ }
   const eot = asr.tokenizer.model?.tokens_to_ids?.get?.('<|endoftext|>') ?? asr.tokenizer.convert_tokens_to_ids?.('<|endoftext|>') ?? 50257;
