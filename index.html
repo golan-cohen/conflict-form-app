@@ -37,14 +37,14 @@
       <span class="note">המודל בלי דחיסה. פחות טעויות, אבל הורדה חד-פעמית של כ-1.6 GB ותמלול איטי יותר.</span>
     </label>
     <div class="row">
-      <span class="bw"><button id="btnSave" type="button" class="primary">שמירה</button><small class="hint">שומר את הפרטים בטלפון</small></span>
-      <span class="bw"><button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button><small class="hint">מוחק שם, ת"ז וחתימה</small></span>
+      <button id="btnSave" type="button" class="primary">שמירה</button>
+      <button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button>
     </div>
     <p class="note">שום מידע לא נשלח לאינטרנט. הקובץ, הפרטים והחתימה מעובדים ונשמרים רק בתוך הדפדפן בטלפון.</p>
     <div id="appVersion" class="badge"><span class="dot"></span><span id="appVersionText">בודק גרסה…</span>
-      <span class="bw"><button id="btnAppUpdate" type="button" class="small" hidden>עדכון עכשיו</button><small class="hint">מתקין את הגרסה החדשה</small></span></div>
+      <button id="btnAppUpdate" type="button" class="small" hidden>עדכון עכשיו</button></div>
     <div id="modelBadge" class="badge" hidden><span class="dot"></span><span id="modelBadgeText"></span>
-      <span class="bw"><button id="btnModelUpdate" type="button" class="primary small" hidden>הורדת העדכון</button><small class="hint">מוריד מודל תמלול חדש</small></span>
+      <button id="btnModelUpdate" type="button" class="primary small" hidden>הורדת העדכון</button>
     </div>
   </section>
 
@@ -61,8 +61,8 @@
         <input id="caseNo" inputmode="text" autocomplete="off">
       </label>
       <div class="row">
-        <span class="bw"><button id="btnShare" type="button" class="primary">שיתוף</button><small class="hint">שולח את הטופס החתום</small></span>
-        <span class="bw"><button id="btnDownload" type="button">שמירה לטלפון</button><small class="hint">שומר את הטופס בקבצים</small></span>
+        <button id="btnShare" type="button" class="primary">שיתוף</button>
+        <button id="btnDownload" type="button">שמירה לטלפון</button>
       </div>
       <p id="fileName" class="note"></p>
       <canvas id="preview"></canvas>
@@ -78,13 +78,13 @@
       <p id="txStatus" role="status"></p>
       <div id="txNotify" class="choice" hidden>
         <p>אפשר לצאת מהאפליקציה בזמן התמלול ולקבל התראה כשהוא מוכן.</p>
-        <span class="bw"><button id="btnTxNotify" type="button" class="primary small">לקבל התראה כשהתמלול מוכן</button><small class="hint">צריך לאשר פעם אחת בלבד</small></span>
+        <button id="btnTxNotify" type="button" class="primary small">לקבל התראה כשהתמלול מוכן</button>
       </div>
       <div id="txChoice" class="choice" hidden>
         <p>יש עדכון למודל התמלול. לעדכן לפני התמלול?</p>
         <div class="row">
-          <span class="bw"><button id="btnUpdateFirst" type="button" class="primary">לעדכן ואז לתמלל</button><small class="hint">הורדה גדולה, עדיף ב-Wi-Fi</small></span>
-          <span class="bw"><button id="btnUseCurrent" type="button">לתמלל עם המודל הנוכחי</button><small class="hint">מתחיל מיד</small></span>
+          <button id="btnUpdateFirst" type="button" class="primary">לעדכן ואז לתמלל</button>
+          <button id="btnUseCurrent" type="button">לתמלל עם המודל הנוכחי</button>
         </div>
       </div>
       <p class="note">בסיום ההקלטות מתנגנות לפי הסדר והמילה הנשמעת מסומנת. <span class="lowtxt">מילים בכתום</span> הן מילים שהתמלול לא בטוח בהן. לחיצה על מילה מנגנת את ההקלטה משנייה לפניה.</p>
@@ -97,9 +97,9 @@
       </div>
       <ol id="txList"></ol>
       <div class="row">
-        <span class="bw"><button id="btnPlayAll" type="button" class="primary" hidden>▶ ניגון לפי הסדר</button><small class="hint">מנגן את כל ההקלטות</small></span>
-        <span class="bw"><button id="btnCopyAll" type="button" hidden>העתקת כל התמלולים</button><small class="hint">מעתיק את כל הטקסט</small></span>
-        <span class="bw"><button id="btnClearTx" type="button">ניקוי</button><small class="hint">מוחק את התמלולים מהרשימה</small></span>
+        <button id="btnPlayAll" type="button" class="primary" hidden>▶ ניגון לפי הסדר</button>
+        <button id="btnCopyAll" type="button" hidden>העתקת כל התמלולים</button>
+        <button id="btnClearTx" type="button">ניקוי</button>
       </div>
     </div>
   </section>

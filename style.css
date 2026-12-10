@@ -49,13 +49,8 @@ button.small { padding:6px 12px; font-size:.9rem; }
 .choice { background:#fff4e5; border:1px solid #e67e00; border-radius:10px; padding:10px 12px; margin:8px 0; }
 .choice p { margin:0 0 8px; font-weight:600; }
 html { touch-action: manipulation; } /* no double-tap zoom */
-.bw { display:inline-flex; flex-direction:column; align-items:center; gap:3px; }
-.bw:has(> button[hidden]) { display:none; }
 .hint { display:block; font-size:.78rem; font-weight:400; color:#666; text-align:center; }
 .pick .hint { margin-top:4px; }
 .pick.primary .hint { color:#dfe5ff; }
-.badge .bw { flex-direction:row; gap:8px; }
 .icon { background:none; border:none; color:#fff; padding:6px; line-height:0; border-radius:50%; }
 .icon:active { background:rgba(255,255,255,.2); }
-.row .bw { flex:1; min-width:0; }
-.row .bw > button { width:100%; }
