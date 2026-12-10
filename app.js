@@ -39,7 +39,7 @@ async function toTransparentPng(blob) {
 }
 
 // ---------- state ----------
-let settings = { name: '', id: '', sig: null, sigScale: 100, txHigh: false };
+let settings = { name: '', id: '', sig: null, sigScale: 100, txHigh: false, txCloud: false, elKey: '' };
 let current = null; // { bytes, pages, formPage, old }
 let outBytes = null, outName = '';
 let fontBytes = null, measureFont = null;
@@ -50,13 +50,15 @@ async function loadSettings() {
   settings.sig = (await kvGet('sig')) || null;
   settings.sigScale = (await kvGet('sigScale')) || 100;
   settings.txHigh = !!(await kvGet('txHigh'));
+  settings.txCloud = !!(await kvGet('txCloud'));
+  settings.elKey = (await kvGet('elKey')) || '';
 }
 function settingsReady() { return settings.name && settings.id && settings.sig; }
 
 function showSettings(show) {
   $('viewSettings').hidden = !show; $('viewMain').hidden = show;
   if (show) {
-    $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale; $('setTxHigh').checked = settings.txHigh;
+    $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale; $('setTxHigh').checked = settings.txHigh; $('setTxCloud').checked = settings.txCloud; $('setElKey').value = settings.elKey; $('cloudBox').hidden = !settings.txCloud;
     showSigPreview(settings.sig);
     showAppVersion();
   }
@@ -76,6 +78,8 @@ $('btnSave').addEventListener('click', async () => {
   settings.name = $('setName').value.trim(); settings.id = $('setId').value.trim();
   settings.sigScale = Number($('setSigScale').value);
   settings.txHigh = $('setTxHigh').checked; await kvSet('txHigh', settings.txHigh);
+  settings.elKey = $('setElKey').value.trim(); settings.txCloud = $('setTxCloud').checked && !!settings.elKey;
+  await kvSet('txCloud', settings.txCloud); await kvSet('elKey', settings.elKey);
   if (pendingSig) settings.sig = pendingSig;
   await kvSet('name', settings.name); await kvSet('id', settings.id); await kvSet('sigScale', settings.sigScale);
   if (settings.sig) await kvSet('sig', settings.sig);
@@ -85,9 +89,11 @@ $('btnSave').addEventListener('click', async () => {
   if (current) await render();
 });
 $('btnWipe').addEventListener('click', async () => {
-  await kvClear(); settings = { name: '', id: '', sig: null, sigScale: 100, txHigh: false };
+  await kvClear(); settings = { name: '', id: '', sig: null, sigScale: 100, txHigh: false, txCloud: false, elKey: '' };
+  $('setTxCloud').checked = false; $('setElKey').value = ''; $('cloudBox').hidden = true;
   $('setName').value = ''; $('setId').value = ''; showSigPreview(null);
 });
+$('setTxCloud').addEventListener('change', e => { $('cloudBox').hidden = !e.target.checked; });
 $('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
 
 // ---------- app version (shown in Settings) ----------
@@ -244,7 +250,7 @@ async function takeSharedFiles() {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 installedVersion().then(v => { pageVersion ??= v; });
 showModelStatus();
-initTranscribeUI({ quality: () => (settings.txHigh ? 'high' : 'normal') });
+initTranscribeUI({ quality: () => (settings.txHigh ? 'high' : 'normal'), cloudKey: () => (settings.txCloud && settings.elKey) || null });
 await loadSettings();
 showSettings(!settingsReady());
 await restoreTranscripts();

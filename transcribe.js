@@ -105,7 +105,7 @@ let queue = Promise.resolve();
 let nextId = 1;
 
 let lastLoadMs = 0;
-const ENGINE_HE = { gpu16: 'מעבד גרפי', gpu: 'מעבד גרפי', cpu: 'מעבד רגיל' };
+const ENGINE_HE = { gpu16: 'מעבד גרפי', gpu: 'מעבד גרפי', cpu: 'מעבד רגיל', cloud: 'ענן (ElevenLabs)' };
 // ---------- background: keep working when the app is left, and notify when done ----------
 const canNotify = () => 'Notification' in window && 'serviceWorker' in navigator;
 function showNotifyOffer() {
@@ -176,6 +176,35 @@ function runOne(samples, onPartial) {
     pending.set(id, { resolve, reject, onPartial });
     getWorker().postMessage({ type: 'transcribe', id, audio: samples, quality: getQuality(), model: activeModel() }, [samples.buffer]);
   });
+}
+
+// ---------- cloud transcription (ElevenLabs Scribe), only when turned on in Settings with the user's own key ----------
+// The recording is sent to ElevenLabs; if that fails (no internet, monthly quota used up, bad key) the phone takes over.
+async function runCloud(file, key) {
+  let last = null;
+  for (const model of ['scribe_v3', 'scribe_v2']) {
+    const fd = new FormData();
+    fd.append('model_id', model);
+    fd.append('file', file, file.name || 'audio.ogg');
+    fd.append('language_code', 'heb');
+    fd.append('tag_audio_events', 'false');
+    fd.append('timestamps_granularity', 'word');
+    const r = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': key }, body: fd });
+    if (r.ok) {
+      const j = await r.json();
+      const ws = (j.words || []).filter(w => w.type === 'word' && w.text?.trim());
+      return {
+        text: (j.text || '').trim(),
+        chunks: ws.map(w => ({ text: w.text.trim(), start: w.start ?? null, end: w.end ?? null })),
+        conf: ws.filter(w => typeof w.logprob === 'number').map(w => ({ w: w.text.trim(), p: Math.exp(w.logprob) })),
+        engine: 'cloud',
+      };
+    }
+    let msg = ''; try { const e = await r.json(); msg = e.detail?.message || e.detail?.status || JSON.stringify(e.detail || e); } catch { /* ignore */ }
+    last = new Error(r.status === 401 ? `מפתח לא תקין או שהמכסה החודשית נגמרה (${msg})` : `${r.status} ${msg}`);
+    if (r.status !== 400 && r.status !== 422) break; // only an unknown model is worth retrying with the older one
+  }
+  throw last;
 }
 
 function fmtDur(s) { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
@@ -306,7 +335,7 @@ export function transcribeFiles(files, opts = {}) {
     if (g !== gen) return;
     // check for a model update on every transcription
     await Promise.race([showModelStatus(), new Promise(r => setTimeout(r, 3000))]);
-    if (updateAvailable() && !updating) {
+    if (updateAvailable() && !updating && !getCloudKey()) {
       status('יש עדכון למודל התמלול.');
       if (await askUpdateFirst()) { try { await updateModel(); } catch { /* keep the current model */ } }
     }
@@ -320,9 +349,15 @@ export function transcribeFiles(files, opts = {}) {
         const t0 = Date.now(); lastLoadMs = 0;
         ui.state.textContent = `מתמלל (${fmtDur(dur)} דק')…`;
         const tick = setInterval(() => { ui.state.textContent = `מתמלל (${fmtDur(dur)} דק')… ${Math.round((Date.now() - t0) / 1000)} שנ'`; }, 1000);
-        let res;
-        try { res = await runOne(samples, t => { ui.text.textContent = t.replace(/<\|[\d.]+\|>/g, ''); }); }
-        finally { clearInterval(tick); }
+        let res = null;
+        try {
+          const key = getCloudKey();
+          if (key) {
+            try { res = await runCloud(file, key); }
+            catch (err) { console.warn(err); status(`התמלול בענן נכשל: ${err.message}. מתמלל בטלפון.`); }
+          }
+          if (!res) res = await runOne(samples, t => { ui.text.textContent = t.replace(/<\|[\d.]+\|>/g, ''); });
+        } finally { clearInterval(tick); }
         const text = res.text;
         ui.text.textContent = text || '';
         if (text) { ui.words = timeWords(res.chunks, text, dur); markConfidence(ui.words, res.conf); renderWords(ui); attachPlayer(ui, file); }
@@ -349,8 +384,10 @@ export function transcribeFiles(files, opts = {}) {
 }
 
 let getQuality = () => 'normal';
+let getCloudKey = () => null;
 export function initTranscribeUI(opts = {}) {
   if (opts.quality) getQuality = opts.quality;
+  if (opts.cloudKey) getCloudKey = opts.cloudKey;
   document.querySelectorAll('.speed button').forEach(b => b.addEventListener('click', () => setRate(Number(b.dataset.rate))));
   setRate(rate);
   $('audioPick').addEventListener('change', e => {

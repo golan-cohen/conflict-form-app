@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://api.elevenlabs.io https://huggingface.co https://*.huggingface.co https://*.hf.co; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f40d9">
 <title>טופס ניגוד עניינים</title>
@@ -36,6 +36,15 @@
     <label class="check"><input id="setTxHigh" type="checkbox"> תמלול בדיוק גבוה
       <span class="note">המודל בלי דחיסה. פחות טעויות, אבל הורדה חד-פעמית של כ-1.6 GB ותמלול איטי יותר.</span>
     </label>
+    <label class="check"><input id="setTxCloud" type="checkbox"> תמלול בענן (ElevenLabs)
+      <span class="note">מדויק ומהיר יותר, וממשיך גם אם יוצאים מהאפליקציה. ההקלטה נשלחת לשרתי ElevenLabs. בחינם כ-30 דקות בחודש, לשימוש לא מסחרי. אם הענן לא זמין או שהמכסה נגמרה, התמלול נעשה בטלפון.</span>
+    </label>
+    <div id="cloudBox" hidden>
+      <label>מפתח API של ElevenLabs
+        <input id="setElKey" type="password" autocomplete="off" placeholder="sk_…">
+      </label>
+      <p class="note">יוצרים מפתח באתר elevenlabs.io: Developers, ואז API Keys. אפשר להגביל את המפתח ל-Speech to Text בלבד. המפתח נשמר רק בטלפון הזה.<br>חשוב: לפני השימוש, באתר ElevenLabs בתפריט הפרופיל, Terms and privacy ואז Data use, לכבות את השימוש בנתונים לשיפור המודלים. בלי זה ההקלטות עשויות לשמש לאימון.</p>
+    </div>
     <div class="row">
       <button id="btnSave" type="button" class="primary">שמירה</button>
       <button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button>
