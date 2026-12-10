@@ -156,7 +156,17 @@ async function transcribe(id, audio) {
   const eot = asr.tokenizer.model?.tokens_to_ids?.get?.('<|endoftext|>') ?? asr.tokenizer.convert_tokens_to_ids?.('<|endoftext|>') ?? 50257;
   const rec = new ConfidenceRecorder(eot);
   opts.logits_processor = new DedupList(); opts.logits_processor.push(rec);
-  const out = await asr(audio, opts);
+  let out;
+  try { out = await asr(audio, opts); }
+  catch (err) {
+    // transformers.js fails to merge timestamps when a 30 s window holds no words (e.g. long silence):
+    // retry without timestamps; the karaoke then spreads the words over the clip
+    if (!/token_ids/.test(String(err?.message))) throw err;
+    console.warn('retrying without timestamps', err);
+    rec.windows = []; rec.prev = null; rec.lastLen = 0;
+    const { return_timestamps, streamer, ...rest } = opts;
+    out = await asr(audio, rest);
+  }
   let words = [];
   try { words = confidenceWords(rec.windows); } catch (err) { console.warn('confidence failed', err); }
   const o = Array.isArray(out) ? out[0] : out;

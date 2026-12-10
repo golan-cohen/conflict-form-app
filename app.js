@@ -1,7 +1,7 @@
 import * as pdfjs from './vendor/pdf.min.mjs';
 const PDFLib = window.PDFLib, fontkit = window.fontkit;
 import * as core from './core.mjs';
-import { isAudio, transcribeFiles, initTranscribeUI, showModelStatus } from './transcribe.js';
+import { isAudio, transcribeFiles, initTranscribeUI, showModelStatus, restoreTranscripts } from './transcribe.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -162,22 +162,25 @@ function download() {
 // ---------- share target: files handed over by the service worker ----------
 // Returns true if voice messages were shared (so the settings screen shouldn't take over).
 async function takeSharedFiles() {
-  if (!new URLSearchParams(location.search).has('shared')) return false;
-  history.replaceState(null, '', './');
+  if (new URLSearchParams(location.search).has('shared')) history.replaceState(null, '', './');
+  // also picks up recordings left over from an earlier share that was interrupted
   const cache = await caches.open('coi-shared');
-  const count = Number(await (await cache.match('shared-count'))?.text() || 0);
+  const keys = (await cache.keys()).filter(r => /\/shared-\d/.test(r.url)).sort((a, b) => a.url.localeCompare(b.url));
   const files = [];
-  for (let i = 0; i < count; i++) {
-    const res = await cache.match(`shared-${i}`);
+  for (const req of keys) {
+    const res = await cache.match(req);
     if (!res) continue;
-    const name = decodeURIComponent(res.headers.get('x-name') || `shared-${i}`);
-    files.push(new File([await res.blob()], name, { type: res.headers.get('content-type') || '' }));
+    const name = decodeURIComponent(res.headers.get('x-name') || 'shared');
+    files.push({ req, file: new File([await res.blob()], name, { type: res.headers.get('content-type') || '' }) });
   }
-  for (const k of await cache.keys()) await cache.delete(k); // don't keep the documents/recordings around
-  const pdf = files.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
-  const audio = files.filter(f => f !== pdf && isAudio(f));
-  if (audio.length) { showSettings(false); transcribeFiles(audio); }
-  if (pdf) await handleFile(pdf);
+  for (const k of await cache.keys()) if (!/\/shared-\d/.test(k.url)) await cache.delete(k); // old-format leftovers
+  const pdf = files.find(({ file: f }) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+  if (pdf) await cache.delete(pdf.req); // don't keep the document around
+  const audio = files.filter(x => x !== pdf && isAudio(x.file));
+  for (const x of files) if (x !== pdf && !audio.includes(x)) await cache.delete(x.req);
+  // a recording is removed from the queue only once its transcript is saved
+  if (audio.length) { showSettings(false); transcribeFiles(audio.map(x => x.file), { onDone: i => cache.delete(audio[i].req) }); }
+  if (pdf) await handleFile(pdf.file);
   return audio.length > 0;
 }
 
@@ -187,4 +190,5 @@ showModelStatus();
 initTranscribeUI({ quality: () => (settings.txHigh ? 'high' : 'normal') });
 await loadSettings();
 showSettings(!settingsReady());
+await restoreTranscripts();
 await takeSharedFiles();

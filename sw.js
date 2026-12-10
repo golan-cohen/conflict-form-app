@@ -1,6 +1,6 @@
 // Offline cache + Android share target. Nothing here talks to any server except fetching the app's own files.
 // (The transcription model is downloaded by whisper-worker.js straight from huggingface.co and cached by it.)
-const VERSION = 'coi-v14';
+const VERSION = 'coi-v15';
 const ENGINE = 'coi-engine-tjs-4.3.2'; // rename when vendor/transformers changes
 const KEEP = [VERSION, ENGINE, 'coi-shared', 'transformers-cache'];
 const ASSETS = ['./', 'index.html', 'app.js', 'core.mjs', 'transcribe.js', 'whisper-worker.js', 'model.js', 'model-status.json', 'style.css', 'manifest.webmanifest',
@@ -44,13 +44,14 @@ self.addEventListener('fetch', e => {
     e.respondWith((async () => {
       const form = await e.request.formData();
       const files = form.getAll('file').filter(f => f && typeof f !== 'string');
+      // Each share is added to a queue (WhatsApp shares one voice note at a time); the page removes an
+      // entry once it has been handled, so nothing is lost if a new share arrives mid-transcription.
       const c = await caches.open('coi-shared');
-      for (const k of await c.keys()) await c.delete(k);
+      const stamp = String(Date.now()).padStart(15, '0');
       for (const [i, f] of files.entries()) {
-        await c.put(`shared-${i}`, new Response(f, { headers: {
+        await c.put(`shared-${stamp}-${String(i).padStart(3, '0')}`, new Response(f, { headers: {
           'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name || `shared-${i}`) } }));
       }
-      await c.put('shared-count', new Response(String(files.length)));
       return Response.redirect('./?shared=1', 303);
     })());
     return;

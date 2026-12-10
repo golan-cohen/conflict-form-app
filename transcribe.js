@@ -63,6 +63,35 @@ function askUpdateFirst() {
   });
 }
 
+// ---------- saved transcripts: kept on the phone until "ניקוי", so separate shares add up ----------
+const TXDB = 'coi-transcripts';
+function txdb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(TXDB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('items', { keyPath: 'id', autoIncrement: true });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function txSave(rec) { const db = await txdb(); return new Promise((r, j) => { const t = db.transaction('items', 'readwrite'); t.objectStore('items').add(rec); t.oncomplete = r; t.onerror = () => j(t.error); }); }
+async function txAll() { const db = await txdb(); return new Promise(r => { const q = db.transaction('items').objectStore('items').getAll(); q.onsuccess = () => r(q.result || []); q.onerror = () => r([]); }); }
+async function txClear() { const db = await txdb(); return new Promise(r => { const t = db.transaction('items', 'readwrite'); t.objectStore('items').clear(); t.oncomplete = r; }); }
+
+export async function restoreTranscripts() {
+  let recs = [];
+  try { recs = await txAll(); } catch { return; }
+  if (!recs.length) return;
+  $('tx').hidden = false;
+  for (const rec of recs) {
+    const ui = addItem({ name: rec.name });
+    ui.text.textContent = rec.text;
+    ui.state.textContent = `${fmtDur(rec.dur)} דק'`;
+    ui.btn.disabled = !rec.text;
+    if (rec.text) { ui.words = timeWords(rec.chunks, rec.text, rec.dur); markConfidence(ui.words, rec.conf); renderWords(ui); attachPlayer(ui, rec.audio); }
+  }
+  $('btnCopyAll').hidden = recs.length < 2; $('btnPlayAll').hidden = false;
+  status(`${recs.length === 1 ? 'תמלול שמור אחד' : recs.length + ' תמלולים שמורים'}. אפשר לשתף עוד הקלטות והן יתווספו לרשימה.`);
+}
+
 const AUDIO_EXT = /\.(opus|ogg|oga|m4a|mp3|aac|wav|amr|webm|3gp|flac)$/i;
 
 export function isAudio(file) {
@@ -238,7 +267,7 @@ async function copy(t, btn) {
   const old = btn.textContent; btn.textContent = 'הועתק ✓'; setTimeout(() => { btn.textContent = old; }, 1500);
 }
 
-export function transcribeFiles(files) {
+export function transcribeFiles(files, opts = {}) {
   $('tx').hidden = false;
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   const items = files.map(f => ({ file: f, ui: addItem(f) }));
@@ -268,10 +297,12 @@ export function transcribeFiles(files) {
         if (text) { ui.words = timeWords(res.chunks, text, dur); markConfidence(ui.words, res.conf); renderWords(ui); attachPlayer(ui, file); }
         ui.state.textContent = text ? `${fmtDur(dur)} דק'` : 'לא זוהה דיבור.';
         ui.btn.disabled = !text;
+        try { await txSave({ name: file.name, text: text || '', chunks: res.chunks, conf: res.conf, dur, audio: file, t: Date.now() }); } catch (err) { console.warn(err); }
       } catch (err) {
         console.error(err);
         ui.state.textContent = 'שגיאה: ' + err.message;
       }
+      try { await opts.onDone?.(i); } catch { /* ignore */ }
       if (items.length > 1) status(`הסתיימו ${i + 1} מתוך ${items.length}.`);
     }
     status('התמלול הסתיים.');
@@ -301,6 +332,7 @@ export function initTranscribeUI(opts = {}) {
   $('btnClearTx').addEventListener('click', () => {
     for (const p of players) { p.audio.pause(); URL.revokeObjectURL(p.audio.src); }
     players.clear(); lastBatch = [];
+    txClear().catch(() => {});
     $('txList').innerHTML = ''; $('tx').hidden = true; $('btnPlayAll').hidden = true; status('');
   });
 }
