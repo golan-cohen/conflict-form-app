@@ -104,6 +104,8 @@ const pending = new Map(); // id -> { resolve, reject, onPartial }
 let queue = Promise.resolve();
 let nextId = 1;
 
+let lastLoadMs = 0;
+const ENGINE_HE = { gpu16: 'מעבד גרפי', gpu: 'מעבד גרפי', cpu: 'מעבד רגיל' };
 function status(msg) { $('txStatus').textContent = msg; if (updating) $('modelBadgeText').textContent = msg; }
 const mb = n => (n / 1048576).toFixed(0);
 
@@ -117,10 +119,10 @@ function getWorker() {
       const pct = m.total ? Math.min(100, Math.round(100 * m.loaded / m.total)) : 0;
       if (m.cached) status(`טוען את מודל התמלול מהטלפון (בלי הורדה): ${pct}%`);
       else status(m.total ? `מוריד את מודל התמלול (פעם ראשונה בלבד): ${mb(m.loaded)} מתוך ${mb(m.total)} MB` : `מוריד את מודל התמלול: ${mb(m.loaded)} MB`);
-    } else if (m.type === 'ready') status((m.quality === 'high' ? 'מודל דיוק גבוה מוכן' : 'המודל מוכן') + (m.device === 'webgpu' ? ' (מעבד גרפי).' : '.'));
+    } else if (m.type === 'ready') { lastLoadMs = m.loadMs || 0; status(`${m.quality === 'high' ? 'מודל דיוק גבוה מוכן' : 'המודל מוכן'} (${ENGINE_HE[m.engine] || ''}, טעינה ${Math.round(m.loadMs / 1000)} שנ').`); }
     else if (m.type === 'partial' && p) p.onPartial(m.text);
     else if (m.type === 'prepared' && p) { pending.delete(m.id); p.resolve(); }
-    else if (m.type === 'result' && p) { pending.delete(m.id); p.resolve({ text: m.text, chunks: m.chunks || [], conf: m.words || [] }); }
+    else if (m.type === 'result' && p) { pending.delete(m.id); p.resolve({ text: m.text, chunks: m.chunks || [], conf: m.words || [], engine: m.engine }); }
     else if (m.type === 'error' && p) { pending.delete(m.id); p.reject(new Error(m.message)); }
   };
   worker.onerror = e => {
@@ -261,6 +263,7 @@ function playInOrder(uis) {
   uis[0].li.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 let lastBatch = [];
+let gen = 0; // bumped by "ניקוי": work started before it must not save or show anything
 
 async function copy(t, btn) {
   try { await navigator.clipboard.writeText(t); } catch { return; }
@@ -273,7 +276,9 @@ export function transcribeFiles(files, opts = {}) {
   const items = files.map(f => ({ file: f, ui: addItem(f) }));
   for (const it of items) it.ui.state.textContent = 'ממתין…';
   $('tx').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const g = gen;
   queue = queue.then(async () => {
+    if (g !== gen) return;
     // check for a model update on every transcription
     await Promise.race([showModelStatus(), new Promise(r => setTimeout(r, 3000))]);
     if (updateAvailable() && !updating) {
@@ -282,11 +287,12 @@ export function transcribeFiles(files, opts = {}) {
     }
     if (updating) { try { await updating; } catch { /* keep the current model */ } }
     for (const [i, { file, ui }] of items.entries()) {
+      if (g !== gen) return; // cleared meanwhile
       try {
         ui.state.textContent = 'מפענח את הקובץ…';
         const samples = await decode(file);
         const dur = samples.length / 16000;
-        const t0 = Date.now();
+        const t0 = Date.now(); lastLoadMs = 0;
         ui.state.textContent = `מתמלל (${fmtDur(dur)} דק')…`;
         const tick = setInterval(() => { ui.state.textContent = `מתמלל (${fmtDur(dur)} דק')… ${Math.round((Date.now() - t0) / 1000)} שנ'`; }, 1000);
         let res;
@@ -295,8 +301,10 @@ export function transcribeFiles(files, opts = {}) {
         const text = res.text;
         ui.text.textContent = text || '';
         if (text) { ui.words = timeWords(res.chunks, text, dur); markConfidence(ui.words, res.conf); renderWords(ui); attachPlayer(ui, file); }
-        ui.state.textContent = text ? `${fmtDur(dur)} דק'` : 'לא זוהה דיבור.';
+        const work = Math.round((Date.now() - t0 - lastLoadMs) / 1000), load = Math.round(lastLoadMs / 1000);
+        ui.state.textContent = (text ? `${fmtDur(dur)} דק'` : 'לא זוהה דיבור.') + ` · תמלול ${work} שנ'` + (load ? ` + טעינת מודל ${load} שנ'` : '') + ` · ${ENGINE_HE[res.engine] || ''}`;
         ui.btn.disabled = !text;
+        if (g !== gen) return;
         try { await txSave({ name: file.name, text: text || '', chunks: res.chunks, conf: res.conf, dur, audio: file, t: Date.now() }); } catch (err) { console.warn(err); }
       } catch (err) {
         console.error(err);
@@ -329,10 +337,13 @@ export function initTranscribeUI(opts = {}) {
   // wait for any transcription in progress, so the model isn't swapped in the middle of one
   $('btnModelUpdate').addEventListener('click', () => { $('btnModelUpdate').hidden = true; queue = queue.then(() => updateModel().catch(() => {})); });
   $('btnPlayAll').addEventListener('click', () => playInOrder(lastBatch.length ? lastBatch : [...players]));
-  $('btnClearTx').addEventListener('click', () => {
+  $('btnClearTx').addEventListener('click', async () => {
+    gen++;
     for (const p of players) { p.audio.pause(); URL.revokeObjectURL(p.audio.src); }
     players.clear(); lastBatch = [];
-    txClear().catch(() => {});
+    // delete saved transcripts and any shared recordings still waiting in the queue
+    try { await txClear(); } catch (err) { console.warn(err); }
+    try { const c = await caches.open('coi-shared'); for (const k of await c.keys()) await c.delete(k); } catch (err) { console.warn(err); }
     $('txList').innerHTML = ''; $('tx').hidden = true; $('btnPlayAll').hidden = true; status('');
   });
 }

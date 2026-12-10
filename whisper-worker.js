@@ -9,24 +9,29 @@ env.allowLocalModels = false;
 env.useBrowserCache = true; // model files are kept in Cache Storage ("transformers-cache") after the first download
 env.backends.onnx.wasm.wasmPaths = new URL('./vendor/transformers/', self.location.href).href;
 env.backends.onnx.wasm.proxy = false;
+// CPU path: use most cores (needs cross-origin isolation, which the service worker provides)
+if (self.crossOriginIsolated) env.backends.onnx.wasm.numThreads = Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 4) - 1));
 
 let asr = null, device = null, loading = null, quality = null, model = MODEL;
 
-async function pickDevice() {
+// Engines, fastest first: GPU with half precision, GPU, CPU.
+async function pickEngine() {
   try {
     if (self.navigator?.gpu) {
       const a = await navigator.gpu.requestAdapter();
-      if (a && a.features.has('shader-f16')) return 'webgpu';
+      if (a) return a.features.has('shader-f16') ? 'gpu16' : 'gpu';
     }
   } catch { /* no WebGPU */ }
-  return 'wasm';
+  return 'cpu';
 }
+const DEVICE = { gpu16: 'webgpu', gpu: 'webgpu', cpu: 'wasm' };
+const FALLBACK = { gpu16: 'gpu', gpu: 'cpu' };
 
 // "model" is the encoder's session name in transformers.js v4; "encoder_model" is its file name. Give both.
 const dt = (enc, dec) => ({ model: enc, encoder_model: enc, decoder_model_merged: dec });
 const DTYPES = {
-  normal: { webgpu: dt('q4f16', 'q4f16'), wasm: dt('q4', 'q4') },   // ~560 / ~760 MB
-  high: { webgpu: dt('fp16', 'fp16'), wasm: dt('q8', 'q8') },        // ~1.6 / ~1.1 GB, fewer errors
+  normal: { gpu16: dt('q4f16', 'q4f16'), gpu: dt('q4', 'q4'), cpu: dt('q4', 'q4') },  // ~560 / ~760 MB
+  high: { gpu16: dt('fp16', 'fp16'), gpu: dt('q8', 'q8'), cpu: dt('q8', 'q8') },     // ~1.6 / ~1.1 GB, fewer errors
 };
 const SUFFIX = { q4f16: '_q4f16', q4: '_q4', fp16: '_fp16', q8: '_quantized' };
 
@@ -67,23 +72,24 @@ function progressReporter(cached) {
   };
 }
 
-async function load(q, m, forceDevice) {
+let engine = null;
+async function load(q, m, forceEngine) {
   quality = q; model = m;
-  device = forceDevice || await pickDevice();
+  engine = forceEngine || await pickEngine();
+  device = DEVICE[engine];
+  const d = DTYPES[q][engine], t0 = Date.now();
   // Model files already saved on the device are read from there; transformers.js still reports
   // progress while reading them, so tell the page whether this is a real download.
-  const cached = await isCached(DTYPES[q][device], m);
-  postMessage({ type: 'loading', device, cached });
+  const cached = await isCached(d, m);
+  postMessage({ type: 'loading', device, engine, cached });
   try {
-    asr = await pipeline('automatic-speech-recognition', m, {
-      device, dtype: DTYPES[q][device], progress_callback: progressReporter(cached),
-    });
+    asr = await pipeline('automatic-speech-recognition', m, { device, dtype: d, progress_callback: progressReporter(cached) });
   } catch (err) {
-    if (device === 'webgpu') { console.warn('WebGPU failed, falling back to WASM', err); return load(q, m, 'wasm'); }
+    if (FALLBACK[engine]) { console.warn(`${engine} failed, trying ${FALLBACK[engine]}`, err); return load(q, m, FALLBACK[engine]); }
     throw err;
   }
-  postMessage({ type: 'ready', device, quality: q, model: m });
-  dropOtherModelFiles(DTYPES[q][device], m);
+  postMessage({ type: 'ready', device, engine, quality: q, model: m, loadMs: Date.now() - t0 });
+  dropOtherModelFiles(d, m);
 }
 
 // ---------- word confidence ----------
@@ -173,7 +179,7 @@ async function transcribe(id, audio) {
   const text = collapseRepeats(o.text || '');
   // segments with [start, end] seconds, used for karaoke-style highlighting during playback
   const chunks = (o.chunks || []).map(c => ({ text: collapseRepeats(c.text || ''), start: c.timestamp?.[0] ?? null, end: c.timestamp?.[1] ?? null }));
-  postMessage({ type: 'result', id, text, chunks, words });
+  postMessage({ type: 'result', id, text, chunks, words, engine });
 }
 
 self.onmessage = async e => {
