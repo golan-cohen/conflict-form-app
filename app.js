@@ -1,6 +1,7 @@
 import * as pdfjs from './vendor/pdf.min.mjs';
 const PDFLib = window.PDFLib, fontkit = window.fontkit;
 import * as core from './core.mjs';
+import { isAudio, transcribeFiles, initTranscribeUI } from './transcribe.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -156,21 +157,31 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
-// ---------- share target: file handed over by the service worker ----------
-async function takeSharedFile() {
-  if (!new URLSearchParams(location.search).has('shared')) return;
+// ---------- share target: files handed over by the service worker ----------
+// Returns true if voice messages were shared (so the settings screen shouldn't take over).
+async function takeSharedFiles() {
+  if (!new URLSearchParams(location.search).has('shared')) return false;
   history.replaceState(null, '', './');
   const cache = await caches.open('coi-shared');
-  const res = await cache.match('shared-file');
-  if (!res) return;
-  const name = decodeURIComponent(res.headers.get('x-name') || 'shared.pdf');
-  const blob = await res.blob();
-  await cache.delete('shared-file'); // don't keep the document around
-  handleFile(new File([blob], name, { type: 'application/pdf' }));
+  const count = Number(await (await cache.match('shared-count'))?.text() || 0);
+  const files = [];
+  for (let i = 0; i < count; i++) {
+    const res = await cache.match(`shared-${i}`);
+    if (!res) continue;
+    const name = decodeURIComponent(res.headers.get('x-name') || `shared-${i}`);
+    files.push(new File([await res.blob()], name, { type: res.headers.get('content-type') || '' }));
+  }
+  for (const k of await cache.keys()) await cache.delete(k); // don't keep the documents/recordings around
+  const pdf = files.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+  const audio = files.filter(f => f !== pdf && isAudio(f));
+  if (audio.length) { showSettings(false); transcribeFiles(audio); }
+  if (pdf) await handleFile(pdf);
+  return audio.length > 0;
 }
 
 // ---------- start ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+initTranscribeUI();
 await loadSettings();
 showSettings(!settingsReady());
-await takeSharedFile();
+await takeSharedFiles();
