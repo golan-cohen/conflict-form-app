@@ -25,7 +25,7 @@ function getWorker() {
       status(m.total ? `מוריד את מודל התמלול (פעם ראשונה בלבד): ${mb(m.loaded)} מתוך ${mb(m.total)} MB` : `מוריד את מודל התמלול: ${mb(m.loaded)} MB`);
     } else if (m.type === 'ready') status(m.device === 'webgpu' ? 'המודל מוכן (מעבד גרפי).' : 'המודל מוכן.');
     else if (m.type === 'partial' && p) p.onPartial(m.text);
-    else if (m.type === 'result' && p) { pending.delete(m.id); p.resolve(m.text); }
+    else if (m.type === 'result' && p) { pending.delete(m.id); p.resolve({ text: m.text, chunks: m.chunks || [], conf: m.words || [] }); }
     else if (m.type === 'error' && p) { pending.delete(m.id); p.reject(new Error(m.message)); }
   };
   worker.onerror = e => {
@@ -61,13 +61,104 @@ function fmtDur(s) { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s
 
 function addItem(file) {
   const li = document.createElement('li');
-  li.innerHTML = '<div class="txhead"><span class="txname"></span><button type="button" class="copy" disabled>העתקה</button></div><p class="txstate note"></p><div class="txtext" dir="rtl"></div>';
+  li.innerHTML = '<div class="txhead"><span class="txname"></span><button type="button" class="copy" disabled>העתקה</button></div><p class="txstate note"></p><audio controls preload="metadata" hidden></audio><div class="txtext" dir="rtl"></div>';
   li.querySelector('.txname').textContent = file.name || 'הודעה קולית';
   $('txList').appendChild(li);
   const text = li.querySelector('.txtext'), state = li.querySelector('.txstate'), btn = li.querySelector('.copy');
+  const audio = li.querySelector('audio');
   btn.addEventListener('click', () => copy(text.textContent, btn));
-  return { li, text, state, btn };
+  return { li, text, state, btn, audio, words: [] };
 }
+
+// ---------- karaoke: play the recording and highlight the word being spoken ----------
+// Whisper gives a start/end time per phrase; inside a phrase, time is split between words by their length.
+function timeWords(chunks, text, dur) {
+  let segs = chunks.filter(c => c.text && c.text.trim()).map(c => ({ ...c }));
+  // timestamps that are missing, out of order or past the end are not trusted: spread the words over the whole clip
+  const bad = segs.some((c, i) => c.start != null && (c.start > dur + 1 || (i && segs[i - 1].start != null && c.start < segs[i - 1].start)));
+  if (!segs.length || bad) segs = [{ text: segs.length ? segs.map(c => c.text).join(' ') : text, start: 0, end: dur }];
+  segs.forEach((c, i) => {
+    if (c.start == null) c.start = i ? (segs[i - 1].end ?? 0) : 0;
+    if (c.end == null || c.end <= c.start) c.end = segs[i + 1]?.start ?? dur;
+    c.end = Math.min(Math.max(c.end, c.start + 0.1), Math.max(dur, c.start + 0.1));
+  });
+  const words = [];
+  for (const seg of segs) {
+    const ws = seg.text.trim().split(/\s+/);
+    const wt = ws.map(w => w.replace(/[^\p{L}\p{N}]/gu, '').length + 2);
+    const total = wt.reduce((a, b) => a + b, 0);
+    let t = seg.start;
+    ws.forEach((w, i) => { const len = (seg.end - seg.start) * wt[i] / total; words.push({ w, start: t, end: t + len }); t += len; });
+  }
+  return words;
+}
+
+function renderWords(ui) {
+  ui.text.textContent = '';
+  ui.words.forEach((wd, i) => {
+    if (i) ui.text.appendChild(document.createTextNode(' '));
+    const sp = document.createElement('span'); sp.className = wd.p != null && wd.p < LOW ? 'w low' : 'w'; sp.textContent = wd.w; wd.el = sp;
+    if (wd.p != null) sp.title = `ביטחון ${Math.round(wd.p * 100)}%`;
+    sp.addEventListener('click', () => { stopOthers(ui); ui.audio.currentTime = Math.max(0, wd.start - 1); ui.next = null; ui.audio.play().catch(() => {}); });
+    ui.text.appendChild(sp);
+  });
+}
+
+const players = new Set();
+function stopOthers(ui) { for (const p of players) if (p !== ui && !p.audio.paused) p.audio.pause(); }
+
+function attachPlayer(ui, file) {
+  ui.audio.src = URL.createObjectURL(file);
+  ui.audio.hidden = false;
+  players.add(ui);
+  let raf = 0, cur = -1;
+  const paint = () => {
+    const t = ui.audio.currentTime, ws = ui.words;
+    let k = -1;
+    for (let i = 0; i < ws.length; i++) { if (ws[i].start <= t) k = i; else break; }
+    if (ui.audio.ended) k = ws.length;
+    if (k !== cur) {
+      ws.forEach((wd, i) => { wd.el.classList.toggle('past', i < k); wd.el.classList.toggle('cur', i === k); });
+      cur = k;
+      const el = ws[k]?.el;
+      if (el) { const r = el.getBoundingClientRect(); if (r.top < 60 || r.bottom > innerHeight - 40) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+    }
+  };
+  const loop = () => { paint(); if (!ui.audio.paused) raf = requestAnimationFrame(loop); };
+  ui.audio.addEventListener('play', () => { stopOthers(ui); ui.li.classList.add('playing'); cancelAnimationFrame(raf); loop(); });
+  ui.audio.addEventListener('pause', () => { cancelAnimationFrame(raf); paint(); ui.li.classList.remove('playing'); });
+  ui.audio.addEventListener('seeked', paint);
+  ui.audio.addEventListener('ended', () => {
+    ui.li.classList.remove('playing');
+    ui.words.forEach(wd => { wd.el.classList.remove('cur'); wd.el.classList.add('past'); });
+    if (ui.next) { ui.next.audio.currentTime = 0; ui.next.audio.play().catch(() => {}); }
+  });
+}
+
+// Mark words the model was unsure about. conf comes from the decoder, in the same order as the text.
+const LOW = 0.6;
+const norm = w => w.replace(/[^\p{L}\p{N}]/gu, '');
+function markConfidence(words, conf) {
+  let j = 0;
+  for (const wd of words) {
+    const n = norm(wd.w); if (!n) continue;
+    for (let k = j; k < Math.min(conf.length, j + 40); k++) {
+      if (norm(conf[k].w) === n) { wd.p = conf[k].p; j = k + 1; break; }
+    }
+  }
+}
+
+// Play a batch of messages one after another.
+function playInOrder(uis) {
+  uis = uis.filter(u => u.words.length && u.audio.src);
+  uis.forEach((u, i) => { u.next = uis[i + 1] || null; });
+  if (!uis.length) return;
+  uis.forEach(u => { u.words.forEach(wd => wd.el.classList.remove('past', 'cur')); });
+  uis[0].audio.currentTime = 0;
+  uis[0].audio.play().catch(() => status('לחצי על "ניגון לפי הסדר" כדי לשמוע עם הדגשה.'));
+  uis[0].li.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+let lastBatch = [];
 
 async function copy(t, btn) {
   try { await navigator.clipboard.writeText(t); } catch { return; }
@@ -89,10 +180,12 @@ export function transcribeFiles(files) {
         const t0 = Date.now();
         ui.state.textContent = `מתמלל (${fmtDur(dur)} דק')…`;
         const tick = setInterval(() => { ui.state.textContent = `מתמלל (${fmtDur(dur)} דק')… ${Math.round((Date.now() - t0) / 1000)} שנ'`; }, 1000);
-        let text;
-        try { text = await runOne(samples, t => { ui.text.textContent = t; }); }
+        let res;
+        try { res = await runOne(samples, t => { ui.text.textContent = t.replace(/<\|[\d.]+\|>/g, ''); }); }
         finally { clearInterval(tick); }
+        const text = res.text;
         ui.text.textContent = text || '';
+        if (text) { ui.words = timeWords(res.chunks, text, dur); markConfidence(ui.words, res.conf); renderWords(ui); attachPlayer(ui, file); }
         ui.state.textContent = text ? `${fmtDur(dur)} דק'` : 'לא זוהה דיבור.';
         ui.btn.disabled = !text;
       } catch (err) {
@@ -103,6 +196,9 @@ export function transcribeFiles(files) {
     }
     status('התמלול הסתיים.');
     $('btnCopyAll').hidden = $('txList').children.length < 2;
+    lastBatch = items.map(it => it.ui);
+    $('btnPlayAll').hidden = false;
+    playInOrder(lastBatch);
   });
 }
 
@@ -115,5 +211,10 @@ export function initTranscribeUI() {
     const all = [...$('txList').querySelectorAll('.txtext')].map(d => d.textContent.trim()).filter(Boolean).join('\n\n');
     copy(all, e.currentTarget);
   });
-  $('btnClearTx').addEventListener('click', () => { $('txList').innerHTML = ''; $('tx').hidden = true; status(''); });
+  $('btnPlayAll').addEventListener('click', () => playInOrder(lastBatch.length ? lastBatch : [...players]));
+  $('btnClearTx').addEventListener('click', () => {
+    for (const p of players) { p.audio.pause(); URL.revokeObjectURL(p.audio.src); }
+    players.clear(); lastBatch = [];
+    $('txList').innerHTML = ''; $('tx').hidden = true; $('btnPlayAll').hidden = true; status('');
+  });
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co; style-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f40d9">
 <title>טופס ניגוד עניינים</title>
@@ -66,9 +66,11 @@
     <p class="note">אפשר גם לסמן הודעה קולית אחת או כמה בוואטסאפ, ללחוץ על שיתוף ולבחור "ניגוד עניינים". התמלול נעשה בתוך הטלפון וההקלטות לא יוצאות ממנו. בפעם הראשונה יורד מודל תמלול גדול (כ-600 MB), עדיף ב-Wi-Fi.</p>
     <div id="tx" hidden>
       <p id="txStatus" role="status"></p>
+      <p class="note">בסיום ההקלטות מתנגנות לפי הסדר והמילה הנשמעת מסומנת. <span class="lowtxt">מילים בכתום</span> הן מילים שהתמלול לא בטוח בהן. לחיצה על מילה מנגנת את ההקלטה משנייה לפניה.</p>
       <ol id="txList"></ol>
       <div class="row">
-        <button id="btnCopyAll" type="button" class="primary" hidden>העתקת כל התמלולים</button>
+        <button id="btnPlayAll" type="button" class="primary" hidden>▶ ניגון לפי הסדר</button>
+        <button id="btnCopyAll" type="button" hidden>העתקת כל התמלולים</button>
         <button id="btnClearTx" type="button">ניקוי</button>
       </div>
     </div>

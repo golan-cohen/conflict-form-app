@@ -1,7 +1,7 @@
 // Speech-to-text worker. Runs Whisper (Hebrew fine-tune by ivrit.ai) inside the browser.
 // The only network traffic is the one-time download of the model files from huggingface.co.
 // Audio is passed in as raw samples from the page and never leaves this worker.
-import { pipeline, env, WhisperTextStreamer } from './vendor/transformers/transformers.min.js';
+import { pipeline, env, WhisperTextStreamer, LogitsProcessor, LogitsProcessorList } from './vendor/transformers/transformers.min.js';
 
 const MODEL = 'ivrit-ai/whisper-large-v3-turbo-onnx';
 
@@ -58,18 +58,65 @@ async function load(forceDevice) {
   postMessage({ type: 'ready', device });
 }
 
+// ---------- word confidence ----------
+// Records, for every generated text token, the probability the model gave it (among text tokens only).
+class ConfidenceRecorder extends LogitsProcessor {
+  constructor(textVocab) { super(); this.textVocab = textVocab; this.windows = []; this.prev = null; this.lastLen = 0; }
+  _call(inputIds, logits) {
+    const ids = inputIds[0], data = logits[0].data;
+    if (ids.length <= this.lastLen) { this.windows.push([]); this.prev = null; } // a new 30 s window started
+    if (!this.windows.length) this.windows.push([]);
+    if (this.prev) { const tok = Number(ids[ids.length - 1]); if (tok < this.textVocab) this.windows.at(-1).push({ tok, p: this.prev[tok] ?? 0 }); }
+    let max = -Infinity; for (let i = 0; i < this.textVocab; i++) if (data[i] > max) max = data[i];
+    let sum = 0; const pr = new Float32Array(this.textVocab);
+    for (let i = 0; i < this.textVocab; i++) { pr[i] = Math.exp(data[i] - max); sum += pr[i]; }
+    for (let i = 0; i < this.textVocab; i++) pr[i] /= sum;
+    this.prev = pr; this.lastLen = ids.length;
+    return logits;
+  }
+}
+// Whisper's generate() pushes its own processors into the list on every 30 s window; keep one of each kind.
+class DedupList extends LogitsProcessorList {
+  push(p) { const i = this.processors.findIndex(q => q.constructor === p.constructor); if (i >= 0) this.processors[i] = p; else super.push(p); }
+}
+// Turn recorded tokens into words with the lowest token probability inside each word.
+function confidenceWords(windows) {
+  const out = [];
+  for (const toks of windows) {
+    let committed = '', probs = [], pend = 1, ids = [];
+    for (const { tok, p } of toks) {
+      ids.push(tok); pend = Math.min(pend, p);
+      const t = asr.tokenizer.decode(ids, { skip_special_tokens: true });
+      if (t.endsWith('\uFFFD') || !t.startsWith(committed)) continue; // incomplete Hebrew character, wait for next token
+      for (let i = committed.length; i < t.length; i++) probs.push(pend);
+      committed = t; pend = 1;
+    }
+    const re = /\S+/g; let m;
+    while ((m = re.exec(committed))) out.push({ w: m[0], p: Math.min(...probs.slice(m.index, m.index + m[0].length)) });
+  }
+  return out;
+}
+
 async function transcribe(id, audio) {
   let partial = '';
-  const opts = { language: 'hebrew', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 };
+  const opts = { language: 'hebrew', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5, return_timestamps: true };
   try {
     opts.streamer = new WhisperTextStreamer(asr.tokenizer, {
       skip_prompt: true,
       callback_function: t => { partial += t; postMessage({ type: 'partial', id, text: partial }); },
     });
   } catch { /* streaming is optional */ }
+  const eot = asr.tokenizer.model?.tokens_to_ids?.get?.('<|endoftext|>') ?? asr.tokenizer.convert_tokens_to_ids?.('<|endoftext|>') ?? 50257;
+  const rec = new ConfidenceRecorder(eot);
+  opts.logits_processor = new DedupList(); opts.logits_processor.push(rec);
   const out = await asr(audio, opts);
-  const text = (Array.isArray(out) ? out.map(o => o.text).join(' ') : out.text || '').trim();
-  postMessage({ type: 'result', id, text });
+  let words = [];
+  try { words = confidenceWords(rec.windows); } catch (err) { console.warn('confidence failed', err); }
+  const o = Array.isArray(out) ? out[0] : out;
+  const text = (o.text || '').trim();
+  // segments with [start, end] seconds, used for karaoke-style highlighting during playback
+  const chunks = (o.chunks || []).map(c => ({ text: c.text, start: c.timestamp?.[0] ?? null, end: c.timestamp?.[1] ?? null }));
+  postMessage({ type: 'result', id, text, chunks, words });
 }
 
 self.onmessage = async e => {
