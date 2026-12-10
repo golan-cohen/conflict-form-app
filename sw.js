@@ -1,6 +1,6 @@
 // Offline cache + Android share target. Nothing here talks to any server except fetching the app's own files.
 // (The transcription model is downloaded by whisper-worker.js straight from huggingface.co and cached by it.)
-const VERSION = 'coi-v19'; // also shown in Settings as the app version
+const VERSION = 'coi-v20'; // also shown in Settings as the app version
 const ENGINE = 'coi-engine-tjs-4.3.2'; // rename when vendor/transformers changes
 const KEEP = [VERSION, ENGINE, 'coi-shared', 'transformers-cache'];
 const ASSETS = ['./', 'index.html', 'app.js', 'core.mjs', 'transcribe.js', 'whisper-worker.js', 'model.js', 'model-status.json', 'style.css', 'manifest.webmanifest',
@@ -21,6 +21,16 @@ self.addEventListener('activate', e => {
 
 // The page asks which version is installed, to show it in Settings.
 self.addEventListener('message', e => { if (e.data === 'version' && e.ports[0]) e.ports[0].postMessage(VERSION); });
+
+// Tapping the "transcription ready" notification brings the app back (or opens it).
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (all.length) return all[0].focus();
+    return self.clients.openWindow('./');
+  })());
+});
 
 // Cross-origin isolation lets the speech engine use several CPU cores (GitHub Pages can't set these headers itself).
 function isolate(res) {
