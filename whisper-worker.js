@@ -113,6 +113,23 @@ function confidenceWords(windows) {
   return out;
 }
 
+// Whisper sometimes loops on silence or noise ("שירה ושירה ושירה ..."). Keep one copy of any word or
+// short phrase that loops (a word 6+ times, a phrase 4+ times in a row).
+function collapseRepeats(text) {
+  let w = text.trim().split(/\s+/);
+  for (let n = 1; n <= 4; n++) {
+    const out = [];
+    for (let i = 0; i < w.length;) {
+      let reps = 1;
+      const same = (a, b) => { for (let k = 0; k < n; k++) if (w[a + k] !== w[b + k]) return false; return true; };
+      while (i + (reps + 1) * n <= w.length && same(i, i + reps * n)) reps++;
+      if (reps >= (n === 1 ? 6 : 4)) { out.push(...w.slice(i, i + n)); i += reps * n; } else { out.push(w[i]); i++; }
+    }
+    w = out;
+  }
+  return w.join(' ');
+}
+
 async function transcribe(id, audio) {
   let partial = '';
   const opts = { language: 'hebrew', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5, return_timestamps: true };
@@ -129,9 +146,9 @@ async function transcribe(id, audio) {
   let words = [];
   try { words = confidenceWords(rec.windows); } catch (err) { console.warn('confidence failed', err); }
   const o = Array.isArray(out) ? out[0] : out;
-  const text = (o.text || '').trim();
+  const text = collapseRepeats(o.text || '');
   // segments with [start, end] seconds, used for karaoke-style highlighting during playback
-  const chunks = (o.chunks || []).map(c => ({ text: c.text, start: c.timestamp?.[0] ?? null, end: c.timestamp?.[1] ?? null }));
+  const chunks = (o.chunks || []).map(c => ({ text: collapseRepeats(c.text || ''), start: c.timestamp?.[0] ?? null, end: c.timestamp?.[1] ?? null }));
   postMessage({ type: 'result', id, text, chunks, words });
 }
 
