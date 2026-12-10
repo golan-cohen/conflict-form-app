@@ -1,6 +1,6 @@
 // Offline cache + Android share target. Nothing here talks to any server except fetching the app's own files.
 // (The transcription model is downloaded by whisper-worker.js straight from huggingface.co and cached by it.)
-const VERSION = 'coi-v7';
+const VERSION = 'coi-v8';
 const ENGINE = 'coi-engine-tjs-4.3.2'; // rename when vendor/transformers changes
 const KEEP = [VERSION, ENGINE, 'coi-shared', 'transformers-cache'];
 const ASSETS = ['./', 'index.html', 'app.js', 'core.mjs', 'transcribe.js', 'whisper-worker.js', 'style.css', 'manifest.webmanifest',
@@ -11,7 +11,8 @@ const ASSETS = ['./', 'index.html', 'app.js', 'core.mjs', 'transcribe.js', 'whis
 const LAZY = /\/vendor\/transformers\//;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' skips the browser's HTTP cache, so a new version never stores stale files from the old one
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => !KEEP.includes(k)).map(k => caches.delete(k))))
