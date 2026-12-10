@@ -24,3 +24,13 @@ hr { border:none; border-top:1px solid #ddd; margin:24px 0 8px; }
 .txhead .copy { padding:6px 12px; font-size:.9rem; }
 .txstate { margin:6px 0; }
 .txtext { white-space:pre-wrap; line-height:1.6; font-size:1.05rem; user-select:text; }
+#txList audio { width:100%; margin:6px 0; }
+#txList li.playing { box-shadow:0 0 0 2px var(--blue); }
+.txtext .w { color:#888; border-radius:4px; padding:0 1px; cursor:pointer; transition:color .15s, background .15s; }
+.txtext:not(:has(.past, .cur)) .w { color:inherit; }
+.txtext .w.past { color:#111; }
+.txtext .w.cur { color:#fff; background:var(--blue); }
+.txtext .w.low { color:#e67e00; font-weight:700; text-decoration:underline dotted; }
+.txtext .w.low.past { color:#c25e00; }
+.txtext .w.low.cur { color:#fff; background:#e67e00; }
+.lowtxt { color:#e67e00; font-weight:700; }
