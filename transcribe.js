@@ -23,7 +23,7 @@ function getWorker() {
     if (m.type === 'loading') status('טוען את מודל התמלול…');
     else if (m.type === 'download') {
       status(m.total ? `מוריד את מודל התמלול (פעם ראשונה בלבד): ${mb(m.loaded)} מתוך ${mb(m.total)} MB` : `מוריד את מודל התמלול: ${mb(m.loaded)} MB`);
-    } else if (m.type === 'ready') status(m.device === 'webgpu' ? 'המודל מוכן (מעבד גרפי).' : 'המודל מוכן.');
+    } else if (m.type === 'ready') status((m.quality === 'high' ? 'מודל דיוק גבוה מוכן' : 'המודל מוכן') + (m.device === 'webgpu' ? ' (מעבד גרפי).' : '.'));
     else if (m.type === 'partial' && p) p.onPartial(m.text);
     else if (m.type === 'result' && p) { pending.delete(m.id); p.resolve({ text: m.text, chunks: m.chunks || [], conf: m.words || [] }); }
     else if (m.type === 'error' && p) { pending.delete(m.id); p.reject(new Error(m.message)); }
@@ -53,7 +53,7 @@ function runOne(samples, onPartial) {
   return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject, onPartial });
-    getWorker().postMessage({ type: 'transcribe', id, audio: samples }, [samples.buffer]);
+    getWorker().postMessage({ type: 'transcribe', id, audio: samples, quality: getQuality() }, [samples.buffer]);
   });
 }
 
@@ -61,7 +61,7 @@ function fmtDur(s) { s = Math.round(s); return `${Math.floor(s / 60)}:${String(s
 
 function addItem(file) {
   const li = document.createElement('li');
-  li.innerHTML = '<div class="txhead"><span class="txname"></span><button type="button" class="copy" disabled>העתקה</button></div><p class="txstate note"></p><audio controls preload="metadata" hidden></audio><div class="txtext" dir="rtl"></div>';
+  li.innerHTML = '<div class="txhead"><span class="txname"></span><button type="button" class="copy" disabled>העתקה</button></div><p class="txstate note"></p><audio controls controlslist="noplaybackrate nodownload" preload="metadata" hidden></audio><div class="txtext" dir="rtl"></div>';
   li.querySelector('.txname').textContent = file.name || 'הודעה קולית';
   $('txList').appendChild(li);
   const text = li.querySelector('.txtext'), state = li.querySelector('.txstate'), btn = li.querySelector('.copy');
@@ -105,10 +105,17 @@ function renderWords(ui) {
 }
 
 const players = new Set();
+let rate = Number(localStorage.getItem('txRate')) || 1; // faster only: 1x to 2x
+function setRate(r) {
+  rate = r; localStorage.setItem('txRate', String(r));
+  for (const p of players) p.audio.playbackRate = r;
+  document.querySelectorAll('.speed button').forEach(b => b.classList.toggle('on', Number(b.dataset.rate) === r));
+}
 function stopOthers(ui) { for (const p of players) if (p !== ui && !p.audio.paused) p.audio.pause(); }
 
 function attachPlayer(ui, file) {
   ui.audio.src = URL.createObjectURL(file);
+  ui.audio.playbackRate = rate; ui.audio.defaultPlaybackRate = rate;
   ui.audio.hidden = false;
   players.add(ui);
   let raf = 0, cur = -1;
@@ -125,7 +132,7 @@ function attachPlayer(ui, file) {
     }
   };
   const loop = () => { paint(); if (!ui.audio.paused) raf = requestAnimationFrame(loop); };
-  ui.audio.addEventListener('play', () => { stopOthers(ui); ui.li.classList.add('playing'); cancelAnimationFrame(raf); loop(); });
+  ui.audio.addEventListener('play', () => { if (ui.audio.playbackRate !== rate) ui.audio.playbackRate = rate; stopOthers(ui); ui.li.classList.add('playing'); cancelAnimationFrame(raf); loop(); });
   ui.audio.addEventListener('pause', () => { cancelAnimationFrame(raf); paint(); ui.li.classList.remove('playing'); });
   ui.audio.addEventListener('seeked', paint);
   ui.audio.addEventListener('ended', () => {
@@ -202,7 +209,11 @@ export function transcribeFiles(files) {
   });
 }
 
-export function initTranscribeUI() {
+let getQuality = () => 'normal';
+export function initTranscribeUI(opts = {}) {
+  if (opts.quality) getQuality = opts.quality;
+  document.querySelectorAll('.speed button').forEach(b => b.addEventListener('click', () => setRate(Number(b.dataset.rate))));
+  setRate(rate);
   $('audioPick').addEventListener('change', e => {
     const fs = [...e.target.files]; e.target.value = '';
     if (fs.length) transcribeFiles(fs);
