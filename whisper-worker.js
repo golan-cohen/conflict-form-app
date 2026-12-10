@@ -10,7 +10,7 @@ env.useBrowserCache = true; // model files are kept in Cache Storage ("transform
 env.backends.onnx.wasm.wasmPaths = new URL('./vendor/transformers/', self.location.href).href;
 env.backends.onnx.wasm.proxy = false;
 
-let asr = null, device = null, loading = null, quality = null;
+let asr = null, device = null, loading = null, quality = null, model = MODEL;
 
 async function pickDevice() {
   try {
@@ -30,22 +30,23 @@ const DTYPES = {
 };
 const SUFFIX = { q4f16: '_q4f16', q4: '_q4', fp16: '_fp16', q8: '_quantized' };
 
-async function isCached(d) {
+async function isCached(d, m) {
   try {
     const want = [`encoder_model${SUFFIX[d.encoder_model]}.onnx`, `decoder_model_merged${SUFFIX[d.decoder_model_merged]}.onnx`];
-    const have = new Set((await (await caches.open('transformers-cache')).keys()).filter(r => r.url.includes(MODEL)).map(r => r.url.split('/').pop()));
+    const have = new Set((await (await caches.open('transformers-cache')).keys())  .filter(r => r.url.includes(`/${m}/`)).map(r => r.url.split('/').pop()));
     return want.every(f => have.has(f));
   } catch { return false; }
 }
 
-// Keep only the model files of the mode in use, so the phone doesn't store two copies.
-async function dropOtherModelFiles(d) {
+// Keep only the files of the model and mode in use, so the phone doesn't store two copies.
+async function dropOtherModelFiles(d, m) {
   try {
     const keep = [`encoder_model${SUFFIX[d.encoder_model]}.onnx`, `decoder_model_merged${SUFFIX[d.decoder_model_merged]}.onnx`];
     const c = await caches.open('transformers-cache');
     for (const r of await c.keys()) {
       const f = r.url.split('/').pop();
-      if (r.url.includes(MODEL) && /\.onnx(_data)?$/.test(f) && !keep.includes(f)) await c.delete(r);
+      if (!r.url.includes('/resolve/')) continue; // only model files from huggingface.co
+      if (!r.url.includes(`/${m}/`) || (/\.onnx(_data)?$/.test(f) && !keep.includes(f))) await c.delete(r);
     }
   } catch (err) { console.warn(err); }
 }
@@ -66,23 +67,23 @@ function progressReporter(cached) {
   };
 }
 
-async function load(q, forceDevice) {
-  quality = q;
+async function load(q, m, forceDevice) {
+  quality = q; model = m;
   device = forceDevice || await pickDevice();
   // Model files already saved on the device are read from there; transformers.js still reports
   // progress while reading them, so tell the page whether this is a real download.
-  const cached = await isCached(DTYPES[q][device]);
+  const cached = await isCached(DTYPES[q][device], m);
   postMessage({ type: 'loading', device, cached });
   try {
-    asr = await pipeline('automatic-speech-recognition', MODEL, {
+    asr = await pipeline('automatic-speech-recognition', m, {
       device, dtype: DTYPES[q][device], progress_callback: progressReporter(cached),
     });
   } catch (err) {
-    if (device === 'webgpu') { console.warn('WebGPU failed, falling back to WASM', err); return load(q, 'wasm'); }
+    if (device === 'webgpu') { console.warn('WebGPU failed, falling back to WASM', err); return load(q, m, 'wasm'); }
     throw err;
   }
-  postMessage({ type: 'ready', device, quality: q });
-  dropOtherModelFiles(DTYPES[q][device]);
+  postMessage({ type: 'ready', device, quality: q, model: m });
+  dropOtherModelFiles(DTYPES[q][device], m);
 }
 
 // ---------- word confidence ----------
@@ -168,15 +169,17 @@ async function transcribe(id, audio) {
 self.onmessage = async e => {
   const m = e.data;
   try {
-    if (m.type === 'transcribe') {
-      const q = m.quality === 'high' ? 'high' : 'normal';
-      if (asr && quality !== q) { await asr.dispose?.(); asr = null; loading = null; }
-      if (!asr) { loading ||= load(q); await loading; }
-      await transcribe(m.id, m.audio);
+    if (m.type === 'transcribe' || m.type === 'prepare') {
+      const q = m.quality === 'high' ? 'high' : 'normal', want = m.model || MODEL;
+      if (loading) { try { await loading; } catch { /* retried below */ } }
+      if (asr && (quality !== q || model !== want)) { await asr.dispose?.(); asr = null; loading = null; }
+      if (!asr) { loading = load(q, want); await loading; }
+      if (m.type === 'prepare') postMessage({ type: 'prepared', id: m.id });
+      else await transcribe(m.id, m.audio);
     }
   } catch (err) {
     console.error(err);
-    loading = asr ? loading : null;
+    if (!asr) loading = null;
     postMessage({ type: 'error', id: m.id, message: String(err?.message || err) });
   }
 };

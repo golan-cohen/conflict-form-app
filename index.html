@@ -63,13 +63,22 @@
     </div>
 
     <hr>
-    <p id="modelBadge" class="badge" hidden><span class="dot"></span><span id="modelBadgeText"></span></p>
+    <div id="modelBadge" class="badge" hidden><span class="dot"></span><span id="modelBadgeText"></span>
+      <button id="btnModelUpdate" type="button" class="primary small" hidden>הורדת העדכון</button>
+    </div>
     <label class="pick">תמלול הודעות קוליות
       <input id="audioPick" type="file" accept="audio/*,.opus,.ogg,.m4a,.mp3" multiple hidden>
     </label>
     <p class="note">אפשר גם לסמן הודעה קולית אחת או כמה בוואטסאפ, ללחוץ על שיתוף ולבחור "ניגוד עניינים". התמלול נעשה בתוך הטלפון וההקלטות לא יוצאות ממנו. בפעם הראשונה יורד מודל תמלול גדול (כ-600 MB), עדיף ב-Wi-Fi.</p>
     <div id="tx" hidden>
       <p id="txStatus" role="status"></p>
+      <div id="txChoice" class="choice" hidden>
+        <p>יש עדכון למודל התמלול. לעדכן לפני התמלול?</p>
+        <div class="row">
+          <button id="btnUpdateFirst" type="button" class="primary">לעדכן ואז לתמלל</button>
+          <button id="btnUseCurrent" type="button">לתמלל עם המודל הנוכחי</button>
+        </div>
+      </div>
       <p class="note">בסיום ההקלטות מתנגנות לפי הסדר והמילה הנשמעת מסומנת. <span class="lowtxt">מילים בכתום</span> הן מילים שהתמלול לא בטוח בהן. לחיצה על מילה מנגנת את ההקלטה משנייה לפניה.</p>
       <div class="speed" role="group" aria-label="מהירות ניגון">מהירות:
         <button type="button" data-rate="1" class="on">1×</button>

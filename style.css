@@ -39,8 +39,11 @@ hr { border:none; border-top:1px solid #ddd; margin:24px 0 8px; }
 .speed { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-weight:600; margin:8px 0; }
 .speed button { padding:6px 10px; font-size:.9rem; }
 .speed button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
-.badge { display:flex; align-items:center; gap:8px; font-size:.9rem; margin:0 0 8px; color:#555; }
+.badge { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:.9rem; margin:0 0 8px; color:#555; }
 .badge .dot { width:12px; height:12px; border-radius:50%; background:#999; flex:none; }
 .badge.ok { color:#1b7f3b; } .badge.ok .dot { background:#22a447; }
 .badge.new { color:#c25e00; } .badge.new .dot { background:#e67e00; }
 .lowtxt { color:#e67e00; font-weight:700; }
+button.small { padding:6px 12px; font-size:.9rem; }
+.choice { background:#fff4e5; border:1px solid #e67e00; border-radius:10px; padding:10px 12px; margin:8px 0; }
+.choice p { margin:0 0 8px; font-weight:600; }
