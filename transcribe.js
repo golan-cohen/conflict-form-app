@@ -20,9 +20,11 @@ function getWorker() {
   worker = new Worker('whisper-worker.js', { type: 'module' });
   worker.onmessage = e => {
     const m = e.data, p = pending.get(m.id);
-    if (m.type === 'loading') status('טוען את מודל התמלול…');
+    if (m.type === 'loading') status(m.cached ? 'טוען את מודל התמלול מהטלפון (בלי הורדה)…' : 'טוען את מודל התמלול…');
     else if (m.type === 'download') {
-      status(m.total ? `מוריד את מודל התמלול (פעם ראשונה בלבד): ${mb(m.loaded)} מתוך ${mb(m.total)} MB` : `מוריד את מודל התמלול: ${mb(m.loaded)} MB`);
+      const pct = m.total ? Math.min(100, Math.round(100 * m.loaded / m.total)) : 0;
+      if (m.cached) status(`טוען את מודל התמלול מהטלפון (בלי הורדה): ${pct}%`);
+      else status(m.total ? `מוריד את מודל התמלול (פעם ראשונה בלבד): ${mb(m.loaded)} מתוך ${mb(m.total)} MB` : `מוריד את מודל התמלול: ${mb(m.loaded)} MB`);
     } else if (m.type === 'ready') status((m.quality === 'high' ? 'מודל דיוק גבוה מוכן' : 'המודל מוכן') + (m.device === 'webgpu' ? ' (מעבד גרפי).' : '.'));
     else if (m.type === 'partial' && p) p.onPartial(m.text);
     else if (m.type === 'result' && p) { pending.delete(m.id); p.resolve({ text: m.text, chunks: m.chunks || [], conf: m.words || [] }); }

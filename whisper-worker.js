@@ -30,6 +30,14 @@ const DTYPES = {
 };
 const SUFFIX = { q4f16: '_q4f16', q4: '_q4', fp16: '_fp16', q8: '_quantized' };
 
+async function isCached(d) {
+  try {
+    const want = [`encoder_model${SUFFIX[d.encoder_model]}.onnx`, `decoder_model_merged${SUFFIX[d.decoder_model_merged]}.onnx`];
+    const have = new Set((await (await caches.open('transformers-cache')).keys()).filter(r => r.url.includes(MODEL)).map(r => r.url.split('/').pop()));
+    return want.every(f => have.has(f));
+  } catch { return false; }
+}
+
 // Keep only the model files of the mode in use, so the phone doesn't store two copies.
 async function dropOtherModelFiles(d) {
   try {
@@ -42,7 +50,7 @@ async function dropOtherModelFiles(d) {
   } catch (err) { console.warn(err); }
 }
 
-function progressReporter() {
+function progressReporter(cached) {
   const files = new Map();
   let last = 0;
   return p => {
@@ -53,7 +61,7 @@ function progressReporter() {
       last = now;
       let loaded = 0, total = 0;
       for (const f of files.values()) { loaded += f.loaded; total += f.total; }
-      postMessage({ type: 'download', loaded, total });
+      postMessage({ type: 'download', loaded, total, cached });
     }
   };
 }
@@ -61,10 +69,13 @@ function progressReporter() {
 async function load(q, forceDevice) {
   quality = q;
   device = forceDevice || await pickDevice();
-  postMessage({ type: 'loading', device });
+  // Model files already saved on the device are read from there; transformers.js still reports
+  // progress while reading them, so tell the page whether this is a real download.
+  const cached = await isCached(DTYPES[q][device]);
+  postMessage({ type: 'loading', device, cached });
   try {
     asr = await pipeline('automatic-speech-recognition', MODEL, {
-      device, dtype: DTYPES[q][device], progress_callback: progressReporter(),
+      device, dtype: DTYPES[q][device], progress_callback: progressReporter(cached),
     });
   } catch (err) {
     if (device === 'webgpu') { console.warn('WebGPU failed, falling back to WASM', err); return load(q, 'wasm'); }
