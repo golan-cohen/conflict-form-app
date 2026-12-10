@@ -39,7 +39,7 @@ async function toTransparentPng(blob) {
 }
 
 // ---------- state ----------
-let settings = { name: '', id: '', sig: null, sigScale: 100 };
+let settings = { name: '', id: '', sig: null, sigScale: 100, txHigh: false };
 let current = null; // { bytes, pages, formPage, old }
 let outBytes = null, outName = '';
 let fontBytes = null, measureFont = null;
@@ -49,13 +49,14 @@ async function loadSettings() {
   settings.id = (await kvGet('id')) || '';
   settings.sig = (await kvGet('sig')) || null;
   settings.sigScale = (await kvGet('sigScale')) || 100;
+  settings.txHigh = !!(await kvGet('txHigh'));
 }
 function settingsReady() { return settings.name && settings.id && settings.sig; }
 
 function showSettings(show) {
   $('viewSettings').hidden = !show; $('viewMain').hidden = show;
   if (show) {
-    $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale;
+    $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale; $('setTxHigh').checked = settings.txHigh;
     showSigPreview(settings.sig);
   }
 }
@@ -73,6 +74,7 @@ $('setSig').addEventListener('change', async e => {
 $('btnSave').addEventListener('click', async () => {
   settings.name = $('setName').value.trim(); settings.id = $('setId').value.trim();
   settings.sigScale = Number($('setSigScale').value);
+  settings.txHigh = $('setTxHigh').checked; await kvSet('txHigh', settings.txHigh);
   if (pendingSig) settings.sig = pendingSig;
   await kvSet('name', settings.name); await kvSet('id', settings.id); await kvSet('sigScale', settings.sigScale);
   if (settings.sig) await kvSet('sig', settings.sig);
@@ -82,7 +84,7 @@ $('btnSave').addEventListener('click', async () => {
   if (current) await render();
 });
 $('btnWipe').addEventListener('click', async () => {
-  await kvClear(); settings = { name: '', id: '', sig: null, sigScale: 100 };
+  await kvClear(); settings = { name: '', id: '', sig: null, sigScale: 100, txHigh: false };
   $('setName').value = ''; $('setId').value = ''; showSigPreview(null);
 });
 $('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
@@ -181,7 +183,7 @@ async function takeSharedFiles() {
 
 // ---------- start ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-initTranscribeUI();
+initTranscribeUI({ quality: () => (settings.txHigh ? 'high' : 'normal') });
 await loadSettings();
 showSettings(!settingsReady());
 await takeSharedFiles();

@@ -1,6 +1,6 @@
 // Offline cache + Android share target. Nothing here talks to any server except fetching the app's own files.
 // (The transcription model is downloaded by whisper-worker.js straight from huggingface.co and cached by it.)
-const VERSION = 'coi-v6';
+const VERSION = 'coi-v7';
 const ENGINE = 'coi-engine-tjs-4.3.2'; // rename when vendor/transformers changes
 const KEEP = [VERSION, ENGINE, 'coi-shared', 'transformers-cache'];
 const ASSETS = ['./', 'index.html', 'app.js', 'core.mjs', 'transcribe.js', 'whisper-worker.js', 'style.css', 'manifest.webmanifest',

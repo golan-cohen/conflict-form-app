@@ -10,7 +10,7 @@ env.useBrowserCache = true; // model files are kept in Cache Storage ("transform
 env.backends.onnx.wasm.wasmPaths = new URL('./vendor/transformers/', self.location.href).href;
 env.backends.onnx.wasm.proxy = false;
 
-let asr = null, device = null, loading = null;
+let asr = null, device = null, loading = null, quality = null;
 
 async function pickDevice() {
   try {
@@ -23,10 +23,24 @@ async function pickDevice() {
 }
 
 // "model" is the encoder's session name in transformers.js v4; "encoder_model" is its file name. Give both.
+const dt = (enc, dec) => ({ model: enc, encoder_model: enc, decoder_model_merged: dec });
 const DTYPES = {
-  webgpu: { model: 'q4f16', encoder_model: 'q4f16', decoder_model_merged: 'q4f16' },
-  wasm: { model: 'q4', encoder_model: 'q4', decoder_model_merged: 'q4' },
+  normal: { webgpu: dt('q4f16', 'q4f16'), wasm: dt('q4', 'q4') },   // ~560 / ~760 MB
+  high: { webgpu: dt('fp16', 'fp16'), wasm: dt('q8', 'q8') },        // ~1.6 / ~1.1 GB, fewer errors
 };
+const SUFFIX = { q4f16: '_q4f16', q4: '_q4', fp16: '_fp16', q8: '_quantized' };
+
+// Keep only the model files of the mode in use, so the phone doesn't store two copies.
+async function dropOtherModelFiles(d) {
+  try {
+    const keep = [`encoder_model${SUFFIX[d.encoder_model]}.onnx`, `decoder_model_merged${SUFFIX[d.decoder_model_merged]}.onnx`];
+    const c = await caches.open('transformers-cache');
+    for (const r of await c.keys()) {
+      const f = r.url.split('/').pop();
+      if (r.url.includes(MODEL) && /\.onnx(_data)?$/.test(f) && !keep.includes(f)) await c.delete(r);
+    }
+  } catch (err) { console.warn(err); }
+}
 
 function progressReporter() {
   const files = new Map();
@@ -44,18 +58,20 @@ function progressReporter() {
   };
 }
 
-async function load(forceDevice) {
+async function load(q, forceDevice) {
+  quality = q;
   device = forceDevice || await pickDevice();
   postMessage({ type: 'loading', device });
   try {
     asr = await pipeline('automatic-speech-recognition', MODEL, {
-      device, dtype: DTYPES[device], progress_callback: progressReporter(),
+      device, dtype: DTYPES[q][device], progress_callback: progressReporter(),
     });
   } catch (err) {
-    if (device === 'webgpu') { console.warn('WebGPU failed, falling back to WASM', err); return load('wasm'); }
+    if (device === 'webgpu') { console.warn('WebGPU failed, falling back to WASM', err); return load(q, 'wasm'); }
     throw err;
   }
-  postMessage({ type: 'ready', device });
+  postMessage({ type: 'ready', device, quality: q });
+  dropOtherModelFiles(DTYPES[q][device]);
 }
 
 // ---------- word confidence ----------
@@ -123,7 +139,9 @@ self.onmessage = async e => {
   const m = e.data;
   try {
     if (m.type === 'transcribe') {
-      if (!asr) { loading ||= load(); await loading; }
+      const q = m.quality === 'high' ? 'high' : 'normal';
+      if (asr && quality !== q) { await asr.dispose?.(); asr = null; loading = null; }
+      if (!asr) { loading ||= load(q); await loading; }
       await transcribe(m.id, m.audio);
     }
   } catch (err) {

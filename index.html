@@ -33,6 +33,9 @@
     <label>גודל החתימה בטופס
       <input id="setSigScale" type="range" min="60" max="160" value="100">
     </label>
+    <label class="check"><input id="setTxHigh" type="checkbox"> תמלול בדיוק גבוה
+      <span class="note">המודל בלי דחיסה. פחות טעויות, אבל הורדה חד-פעמית של כ-1.6 GB ותמלול איטי יותר.</span>
+    </label>
     <div class="row">
       <button id="btnSave" type="button" class="primary">שמירה</button>
       <button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button>
@@ -67,6 +70,13 @@
     <div id="tx" hidden>
       <p id="txStatus" role="status"></p>
       <p class="note">בסיום ההקלטות מתנגנות לפי הסדר והמילה הנשמעת מסומנת. <span class="lowtxt">מילים בכתום</span> הן מילים שהתמלול לא בטוח בהן. לחיצה על מילה מנגנת את ההקלטה משנייה לפניה.</p>
+      <div class="speed" role="group" aria-label="מהירות ניגון">מהירות:
+        <button type="button" data-rate="1" class="on">1×</button>
+        <button type="button" data-rate="1.25">1.25×</button>
+        <button type="button" data-rate="1.5">1.5×</button>
+        <button type="button" data-rate="1.75">1.75×</button>
+        <button type="button" data-rate="2">2×</button>
+      </div>
       <ol id="txList"></ol>
       <div class="row">
         <button id="btnPlayAll" type="button" class="primary" hidden>▶ ניגון לפי הסדר</button>

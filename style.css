@@ -12,6 +12,9 @@ button, .pick { font-size:1rem; padding:12px 16px; border-radius:10px; border:1p
 .link { background:none; border:none; color:#fff; text-decoration:underline; padding:4px; }
 .pick { display:block; text-align:center; font-weight:700; padding:18px; }
 .row { display:flex; gap:10px; flex-wrap:wrap; }
+.check { display:flex; gap:8px; align-items:flex-start; flex-wrap:wrap; }
+.check input { width:22px; height:22px; margin:0; }
+.check .note { flex-basis:100%; font-weight:400; margin:0; }
 .note { color:#555; font-size:.9rem; }
 #status { font-weight:600; }
 .sigbox img { max-width:220px; background:#fff; border:1px dashed #bbb; }
@@ -33,4 +36,7 @@ hr { border:none; border-top:1px solid #ddd; margin:24px 0 8px; }
 .txtext .w.low { color:#e67e00; font-weight:700; text-decoration:underline dotted; }
 .txtext .w.low.past { color:#c25e00; }
 .txtext .w.low.cur { color:#fff; background:#e67e00; }
+.speed { display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-weight:600; margin:8px 0; }
+.speed button { padding:6px 10px; font-size:.9rem; }
+.speed button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
 .lowtxt { color:#e67e00; font-weight:700; }
