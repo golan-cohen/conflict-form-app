@@ -103,7 +103,7 @@
   </section>
 
   <section id="viewMain">
-    <label class="pick primary">בחירת קובץ PDF
+    <label id="pdfPickLabel" class="pick primary">בחירת קובץ PDF
       <small class="hint">ממלא וחותם את טופס ניגוד העניינים</small>
       <input id="filePick" type="file" accept="application/pdf" hidden>
     </label>
@@ -135,9 +135,6 @@
             <option value="third">שליש לכל צד (תובעים, נתבעים, צד ג')</option>
           </select>
         </label>
-        <label id="thirdWrap" hidden>שם צד ג' (מכתב המינוי)
-          <input id="thirdName" autocomplete="off">
-        </label>
         <p id="splitClause" class="note"></p>
         <p id="splitWarn" class="warn" hidden>לא הצלחתי לקבוע בוודאות את החלוקה, נא לבדוק.</p>
         <p id="demandNote" class="note"></p>
@@ -145,8 +142,8 @@
       </div>
     </div>
 
-    <hr>
-    <label class="pick">תמלול הודעות קוליות
+    <hr id="pickSep">
+    <label id="audioPickLabel" class="pick">תמלול הודעות קוליות
       <small class="hint">הופך הקלטה לטקסט, בתוך הטלפון</small>
       <input id="audioPick" type="file" accept="audio/*,.opus,.ogg,.m4a,.mp3" multiple hidden>
     </label>

@@ -12,7 +12,7 @@ function groupLines(items) {
     if (!it.str || !it.str.trim()) continue;
     const x = it.transform[4], y = it.transform[5];
     const size = Math.hypot(it.transform[0], it.transform[1]) || it.height || 10;
-    const tok = { str: it.str.trim(), x, y, w: it.width, size };
+    const tok = { str: it.str.trim(), x, y, w: it.width, size, font: it.fontName };
     let line = lines.find(l => Math.abs(l.y - y) < Math.max(2.5, size * 0.3));
     if (!line) { line = { y, toks: [] }; lines.push(line); }
     line.toks.push(tok);
@@ -34,13 +34,22 @@ function visualLTR(l) {
   return s;
 }
 
-export async function readPages(pdfjs, bytes, opts = {}) {
+// withFonts: also record each token's PDF font name (tok.fontBase), e.g. "AAAAAM+TimesNewRomanPSMT"
+export async function readPages(pdfjs, bytes, opts = {}, withFonts = false) {
   const doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false, ...opts }).promise;
   const pages = [];
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
     const tc = await page.getTextContent();
     const lines = groupLines(tc.items);
+    if (withFonts) {
+      await page.getOperatorList();
+      const names = {};
+      for (const l of lines) for (const t of l.toks) {
+        if (!(t.font in names)) { try { names[t.font] = page.commonObjs.get(t.font).name || ''; } catch { names[t.font] = ''; } }
+        t.fontBase = names[t.font];
+      }
+    }
     pages.push({ index: p - 1, lines, text: lines.map(lineText).join('\n') });
   }
   return { doc, pages };

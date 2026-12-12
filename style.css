@@ -95,3 +95,19 @@ main > section:not([hidden]), #histEditor:not([hidden]), #histListWrap:not([hidd
 .grp[open] > :not(summary) { animation: screenIn .2s ease; }
 @keyframes screenIn { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
 @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+
+/* one task at a time on the home screen */
+body.mode-pdf #audioPickLabel, body.mode-pdf #pickSep, body.mode-pdf #tx { display:none !important; }
+body.mode-audio #pdfPickLabel, body.mode-audio #pickSep, body.mode-audio #result, body.mode-audio #status { display:none !important; }
+/* demand cards */
+.demand { padding:12px; }
+.role-tag { margin-bottom:4px; }
+.role-tag strong { display:inline-block; font-size:1.25rem; font-weight:800; color:#fff; background:var(--blue); padding:4px 14px; border-radius:999px; }
+.demand label { display:block; margin:10px 0; font-weight:600; }
+.demand select, .demand input { font-weight:400; }
+.demand .sub { margin-top:-4px; }
+.demand > button.primary { width:100%; margin:10px 0; }
+/* pinch-zoom previews */
+.zoombox { overflow:hidden; touch-action:pan-y; margin-top:12px; border-radius:4px; box-shadow:0 1px 4px rgba(0,0,0,.2); background:#fff; }
+.zoombox canvas { display:block; margin:0; box-shadow:none; transform-origin:0 0; will-change:transform; }
+.zoombox.zoomed { box-shadow:0 0 0 2px var(--blue); }

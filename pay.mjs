@@ -1,6 +1,8 @@
 // Payment demand letters (דרישת תשלום): detect the fee split in the appointment decision
 // and fill the user's own letter template (kept only on the device).
 
+import * as TF from './tplfont.mjs';
+
 const CASE_RE = /\d{3,6}-\d{2}-\d{2}/;
 const HEADING_BLUE = [46 / 255, 116 / 255, 181 / 255];
 
@@ -127,34 +129,84 @@ export function templatePrefix(spots) {
   return l.toks.filter(t => t.x >= numRight - 0.5).sort((a, c) => c.x - a.x).map(t => t.str).join('') || 'ת.א.';
 }
 
+export const headingPrefix = (caseType, spots) => (caseType && caseType !== 'ת"א' ? caseType : templatePrefix(spots));
+
 export const demandFileName = (party, caseNo) => `דרישת תשלום ${FILE_PARTY[party] || party} ${caseNo}.pdf`;
+
+// Fonts embedded in PDFs are often stripped of the 'post' and 'OS/2' tables; pdf-lib needs a few values from them.
+const patchedFontkits = new WeakMap();
+function patchFontkit(fontkit) {
+  if (patchedFontkits.has(fontkit)) return patchedFontkits.get(fontkit);
+  const pk = {
+    create(buf, name) {
+      const f = fontkit.create(buf, name);
+      const t = f.directory?.tables || {};
+      if (!t.post) Object.defineProperty(f, 'post', { configurable: true, value: { italicAngle: 0, isFixedPitch: 0, underlinePosition: -100, underlineThickness: 50, version: 3 } });
+      if (!t['OS/2']) {
+        const asc = f.hhea?.ascent || 800;
+        Object.defineProperty(f, 'OS/2', { configurable: true, value: { capHeight: Math.round(asc * 0.7), xHeight: Math.round(asc * 0.5), sFamilyClass: 0, usWeightClass: 400, fsType: 0, fsSelection: {}, typoAscender: asc, typoDescender: f.hhea?.descent || -200 } });
+      }
+      return f;
+    },
+  };
+  patchedFontkits.set(fontkit, pk);
+  return pk;
+}
+
+// ---- fonts: reuse the template's own embedded font for each replaced line, so new words match it
+function lineFontBase(line) {
+  const count = {};
+  for (const t of line.toks) if (t.fontBase) count[t.fontBase] = (count[t.fontBase] || 0) + t.str.length;
+  return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+}
+// Fallback when the template's own fonts can't spell the text: a bundled font close to the template's.
+async function fontFor({ PDFLib, fontkit }, doc, line, text, fonts, cache) {
+  const base = lineFontBase(line);
+  const key = base + '|' + text;
+  if (cache[key]) return cache[key];
+  const bold = /bold|black|heavy/i.test(base) || (!base && line.bold);
+  const serifLike = !base || /times|david|frank|narkis|serif|georgia|garamond|miriam/i.test(base);
+  const fb = serifLike ? (bold ? fonts.bold : fonts.regular) : (fonts.sans || fonts.regular);
+  return (cache[key] = await doc.embedFont(fb, { subset: true }));
+}
 
 // One letter: template with the heading "<prefix> <caseNo>" and the payment sentence replaced.
 export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { caseNo, prefix, sentence }, fonts) {
   const { PDFDocument, rgb } = PDFLib;
   if (!spots.heading || !spots.payLine) throw new Error('לא זיהיתי בתבנית את שורת מספר התיק או את שורת התשלום');
   const doc = await PDFDocument.load(tplBytes, { ignoreEncryption: true });
-  doc.registerFontkit(fontkit);
-  const reg = await doc.embedFont(fonts.regular, { subset: true });
-  const bold = await doc.embedFont(fonts.bold, { subset: true });
+  doc.registerFontkit(patchFontkit(fontkit));
+  const cache = {};
   const white = rgb(1, 1, 1);
   { // heading: blue, bold, underlined, centred where it was
     const page = doc.getPage(spots.heading.page);
     const b = bbox(spots.heading.line);
     page.drawRectangle({ x: b.x0 - 3, y: b.y - b.size * 0.3, width: b.x1 - b.x0 + 6, height: b.size * 1.25, color: white });
     const size = b.size, gap = size * 0.28;
-    const wP = bold.widthOfTextAtSize(prefix, size), wN = bold.widthOfTextAtSize(caseNo, size);
+    const pf = TF.pageFonts(PDFLib, doc, spots.heading.page), base = lineFontBase(spots.heading.line);
+    // each piece: the template's own font if it can spell it, else a bundled bold font
+    const piece = async text => {
+      const f = TF.pickFont(pf, base, text);
+      if (f) return { w: TF.textWidth(f, text, size), draw: (x, c) => TF.drawWithFont(PDFLib, page, f, TF.visualOrder(text), x, b.y, size, c) };
+      const font = await fontFor({ PDFLib, fontkit }, doc, { ...spots.heading.line, bold: true }, text, fonts, cache);
+      return { w: font.widthOfTextAtSize(text, size), draw: (x, c) => page.drawText(text, { x, y: b.y, size, font, color: rgb(...c) }) };
+    };
+    const P = await piece(prefix), N = await piece(caseNo);
+    const wP = P.w, wN = N.w;
     const total = wP + gap + wN, cx = (b.x0 + b.x1) / 2;
     const blue = rgb(...HEADING_BLUE);
-    page.drawText(caseNo, { x: cx - total / 2, y: b.y, size, font: bold, color: blue });
-    page.drawText(prefix, { x: cx + total / 2 - wP, y: b.y, size, font: bold, color: blue });
+    N.draw(cx - total / 2, HEADING_BLUE);
+    P.draw(cx + total / 2 - wP, HEADING_BLUE);
     page.drawRectangle({ x: cx - total / 2, y: b.y - size * 0.165, width: total, height: size * 0.08, color: blue });
   }
   { // payment sentence, right-aligned where it was
     const page = doc.getPage(spots.payLine.page);
     const b = bbox(spots.payLine.line);
     page.drawRectangle({ x: Math.min(b.x0, b.x1 - 400) - 2, y: b.y - b.size * 0.35, width: Math.max(b.x1 - b.x0, 400) + 4, height: b.size * 1.3, color: white });
-    drawRtl(page, sentence, b.x1, b.y, b.size, reg, rgb(0, 0, 0));
+    const pf = TF.pageFonts(PDFLib, doc, spots.payLine.page);
+    const f = TF.pickFont(pf, lineFontBase(spots.payLine.line), sentence);
+    if (f) TF.drawWithFont(PDFLib, page, f, TF.visualOrder(sentence), b.x1 - TF.textWidth(f, sentence, b.size), b.y, b.size, [0, 0, 0]);
+    else drawRtl(page, sentence, b.x1, b.y, b.size, await fontFor({ PDFLib, fontkit }, doc, spots.payLine.line, sentence, fonts, cache), rgb(0, 0, 0));
   }
   return doc.save();
 }

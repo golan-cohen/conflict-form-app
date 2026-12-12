@@ -4,6 +4,8 @@ import * as core from './core.mjs';
 import { isAudio, transcribeFiles, initTranscribeUI, showModelStatus, restoreTranscripts } from './transcribe.js';
 import * as pay from './pay.mjs';
 import * as hist from './history.js';
+import { demandEditor, sentenceOf } from './demandEditor.js';
+import { enableZoom } from './zoom.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -41,7 +43,7 @@ async function toTransparentPng(blob) {
 }
 
 // ---------- state ----------
-const EMPTY = () => ({ name: '', id: '', sig: null, sigScale: 100, tpl: null, tplName: '', fee: 8000, vat: 18, txHigh: false });
+const EMPTY = () => ({ name: '', id: '', sig: null, sigScale: 100, tpl: null, tplName: '', fee: 8000, vat: 18, txHigh: false, customShares: [] });
 let settings = EMPTY();
 let current = null;   // { bytes, pages, formPage }
 let formOut = null;   // { name, bytes }
@@ -81,7 +83,7 @@ $('setTpl').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   const bytes = new Uint8Array(await f.arrayBuffer());
   try {
-    const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
+    const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS, true);
     const spots = pay.findTemplateSpots(pages);
     if (!spots.heading || !spots.payLine) { $('tplInfo').textContent = 'לא זיהיתי בקובץ הזה את שורת מספר התיק ואת שורת התשלום.'; return; }
     pendingTpl = { bytes, name: f.name }; $('tplInfo').textContent = `תבנית חדשה: ${f.name} (תישמר בלחיצה על שמירה)`;
@@ -105,9 +107,14 @@ $('btnWipe').addEventListener('click', async () => {
   showSettings(true);
 });
 $('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
+// Home shows both actions; while working on a PDF the transcription parts are hidden, and vice versa.
+function setMode(m) { document.body.classList.remove('mode-pdf', 'mode-audio'); if (m) document.body.classList.add('mode-' + m); }
+$('audioPick').addEventListener('change', () => setMode('audio'));
+
 function goHome() {
   if (!settingsReady()) { showSettings(true); return; }
   $('viewSettings').hidden = true; $('viewHistory').hidden = true; $('viewMain').hidden = false;
+  setMode(null); $('result').hidden = true; alertStatus(''); current = null;
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 $('homeTitle').addEventListener('click', goHome);
@@ -178,7 +185,7 @@ const safe = s => s.trim().replace(/[\\/:*?"<>|]/g, '-');
 // ---------- processing ----------
 async function handleFile(file) {
   if (!settingsReady()) { showSettings(true); return; }
-  $('result').hidden = true; alertStatus('מעבד את הקובץ…');
+  setMode('pdf'); $('result').hidden = true; alertStatus('מעבד את הקובץ…');
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
@@ -189,7 +196,7 @@ async function handleFile(file) {
     current.caseType = pay.findCaseType(pages, caseNo);
     current.parties = pay.parseParties(pages);
     current.session = { form: null, demand: {} }; // history ids for this file
-    $('thirdName').value = current.parties.third.join(', ');
+    current.demandState = {}; current.demandMode = null;
     const split = pay.detectFeeSplit(pages);
     $('splitMode').value = split.mode;
     $('splitClause').textContent = split.clause
@@ -227,7 +234,7 @@ async function fillForm(bytes, pages, formPage, who) {
 
 async function ensureTemplate() {
   if (!tplCache) {
-    const { pages } = await core.readPages(pdfjs, settings.tpl, PDF_OPTS);
+    const { pages } = await core.readPages(pdfjs, settings.tpl, PDF_OPTS, true);
     tplCache = { spots: pay.findTemplateSpots(pages) };
   }
   return tplCache.spots;
@@ -238,7 +245,7 @@ async function render() {
   await loadFonts();
   const caseNo = safe($('caseNo').value);
   const mode = $('splitMode').value;
-  $('thirdWrap').hidden = mode !== 'third';
+  $('result').hidden = false; // visible before drawing, so previews get their real width
   // conflict-of-interest form
   formOut = null;
   if (current.formPage) {
@@ -248,7 +255,7 @@ async function render() {
     formOut = { name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, bytes: out, edit: { base: current.formBase, ...who } };
   }
   $('formSection').hidden = !formOut;
-  if (formOut) { $('fileName').textContent = formOut.name; await drawPreview(formOut.bytes, $('preview')); }
+  if (formOut) { $('fileName').textContent = formOut.name; enableZoom($('preview')); await drawPreview(formOut.bytes, $('preview')); }
   // payment demands
   demandsOut = [];
   $('demandList').innerHTML = '';
@@ -258,18 +265,46 @@ async function render() {
     $('demandNote').textContent = 'נא להקליד מספר תיק כדי להפיק דרישות תשלום.';
   } else {
     const spots = await ensureTemplate();
-    demandsOut = await pay.buildDemands({ PDFLib, fontkit }, settings.tpl, spots,
-      { caseNo, caseType: current.caseType, mode, fee: settings.fee, vat: settings.vat, names: { third: $('thirdName').value } }, serif);
+    const prefix = pay.headingPrefix(current.caseType, spots);
+    if (current.demandMode !== mode) { current.demandState = {}; current.demandMode = mode; }
+    const total = settings.fee * (1 + settings.vat / 100);
     $('demandNote').textContent = '';
-    for (const d of demandsOut) {
+    for (const party of pay.MODES[mode].payers) {
+      const st = current.demandState[party] ||= {
+        party,
+        who: party === 'third' ? (current.parties.third.join(', ') || pay.PARTIES.third) : pay.PARTIES[party],
+        share: pay.MODES[mode].word,
+        amount: String(pay.amountFor(mode, settings.fee, settings.vat)),
+      };
+      const d = { party, prefix, sentence: sentenceOf(st), name: pay.demandFileName(party, caseNo) };
+      d.bytes = await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, { caseNo, prefix, sentence: d.sentence }, serif);
+      demandsOut.push(d);
+      // card: bold party, editable fields, live preview, share
       const row = document.createElement('div'); row.className = 'demand';
-      const p = document.createElement('p'); p.textContent = d.sentence;
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'שיתוף ' + d.name.replace(/\.pdf$/, '');
+      const fields = document.createElement('div');
+      const c = document.createElement('canvas');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'primary';
+      b.textContent = 'שיתוף ' + d.name.replace(/\.pdf$/, '');
       b.addEventListener('click', () => shareFiles([d]));
-      const v = document.createElement('button'); v.type = 'button'; v.textContent = 'תצוגה'; v.className = 'link2';
-      const c = document.createElement('canvas'); c.hidden = true;
-      v.addEventListener('click', async () => { c.hidden = !c.hidden; if (!c.hidden) await drawPreview(d.bytes, c, 2); });
-      row.append(p, b, v, c); $('demandList').append(row);
+      row.append(fields, b, c); $('demandList').append(row);
+      enableZoom(c);
+      let t;
+      demandEditor({
+        container: fields, state: st, total,
+        custom: () => settings.customShares || [],
+        addCustom: async w => { settings.customShares = [...new Set([...(settings.customShares || []), w])]; await kvSet('customShares', settings.customShares); },
+        onChange: ns => {
+          Object.assign(st, ns);
+          clearTimeout(t);
+          t = setTimeout(async () => {
+            d.sentence = sentenceOf(st);
+            d.bytes = await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, { caseNo, prefix, sentence: d.sentence }, serif);
+            await drawPreview(d.bytes, c, 2);
+            await saveSession(caseNo);
+          }, 250);
+        },
+      });
+      await drawPreview(d.bytes, c, 2);
     }
   }
   $('btnShareAll').hidden = !(formOut || demandsOut.length);
@@ -288,7 +323,7 @@ async function saveSession(caseNo) {
   for (const d of demandsOut) {
     ses.demand[d.party] ??= hist.newId(); keep.add(d.party);
     await hist.saveItem({ id: ses.demand[d.party], cat: 'demand', caseNo, name: d.name, date: now, bytes: d.bytes,
-      edit: { party: d.party, prefix: d.prefix, sentence: d.sentence } });
+      edit: { party: d.party, prefix: d.prefix, sentence: d.sentence, ...(current.demandState?.[d.party] || {}) } });
   }
   for (const [party, id] of Object.entries(ses.demand)) if (!keep.has(party)) { await hist.deleteItem(id); delete ses.demand[party]; }
 }
@@ -307,14 +342,17 @@ async function regenerate(item, e) {
   }
   if (!settings.tpl) throw new Error('חסרה תבנית דרישת תשלום בהגדרות');
   const spots = await ensureTemplate();
-  const bytes = await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, { caseNo, prefix: e.prefix, sentence: e.sentence }, serif);
-  return { bytes, caseNo, name: pay.demandFileName(item.edit.party, caseNo), edit: { ...item.edit, prefix: e.prefix, sentence: e.sentence } };
+  const st = { ...item.edit, ...e };
+  const sentence = sentenceOf(st), prefix = item.edit.prefix;
+  const bytes = await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, { caseNo: item.caseNo, prefix, sentence }, serif);
+  return { bytes, caseNo: item.caseNo, name: item.name, edit: { ...st, sentence } };
 }
 
 async function drawPreview(bytes, canvas, pageNo = 1) {
   const doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false, ...PDF_OPTS }).promise;
   const page = await doc.getPage(Math.min(pageNo, doc.numPages));
-  const scale = (canvas.parentElement.clientWidth * devicePixelRatio) / page.getViewport({ scale: 1 }).width;
+  const cssW = canvas.parentElement.clientWidth || canvas.closest('section')?.clientWidth || document.body.clientWidth - 32;
+  const scale = (cssW * devicePixelRatio * 1.5) / page.getViewport({ scale: 1 }).width; // extra detail for pinch-zoom
   const vp = page.getViewport({ scale });
   canvas.width = vp.width; canvas.height = vp.height;
   await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
@@ -323,7 +361,6 @@ async function drawPreview(bytes, canvas, pageNo = 1) {
 let timer;
 $('caseNo').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
 $('splitMode').addEventListener('change', render);
-$('thirdName').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 600); });
 $('filePick').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFile(f); e.target.value = ''; });
 
 async function shareFiles(list) {
@@ -362,12 +399,19 @@ async function takeSharedFiles() {
   const audio = files.filter(x => x !== pdf && isAudio(x.file));
   for (const x of files) if (x !== pdf && !audio.includes(x)) await cache.delete(x.req);
   // a recording is removed from the queue only once its transcript is saved
-  if (audio.length) { showSettings(false); transcribeFiles(audio.map(x => x.file), { onDone: i => cache.delete(audio[i].req) }); }
+  if (audio.length) { showSettings(false); setMode('audio'); transcribeFiles(audio.map(x => x.file), { onDone: i => cache.delete(audio[i].req) }); }
   if (pdf) await handleFile(pdf.file);
   return audio.length > 0;
 }
 
-hist.initHistory({ regenerate, share: shareFiles, preview: drawPreview });
+hist.initHistory({
+  regenerate, share: shareFiles, preview: drawPreview, zoom: enableZoom,
+  demandOpts: () => ({
+    total: settings.fee * (1 + settings.vat / 100),
+    custom: () => settings.customShares || [],
+    addCustom: async w => { settings.customShares = [...new Set([...(settings.customShares || []), w])]; await kvSet('customShares', settings.customShares); },
+  }),
+});
 
 // ---------- start ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

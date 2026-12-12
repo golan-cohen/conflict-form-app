@@ -2,6 +2,8 @@
 // Items: { id, cat: 'form' | 'demand', caseNo, name, date, bytes, edit: {...} }
 // edit holds what is needed to re-make the file after a manual change.
 
+import { demandEditor, parseSentence, sentenceOf } from './demandEditor.js';
+
 const DB = 'coi-history', STORE = 'items';
 const CAT_LABEL = { form: 'טופס ניגוד עניינים', demand: 'דרישת תשלום' };
 const $ = id => document.getElementById(id);
@@ -83,26 +85,44 @@ function field(label, key, value, multiline) {
   l.append(i); return l;
 }
 
+let edits = {}, liveTimer = null;
+function livePreview() {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(async () => {
+    if (!editing) return;
+    try {
+      const upd = await hooks.regenerate(editing, edits);
+      await hooks.preview(upd.bytes, $('histPreview'), editing.cat === 'demand' ? 2 : 1);
+      $('histMsg').textContent = 'יש שינויים שלא נשמרו.';
+    } catch (e) { $('histMsg').textContent = 'שגיאה: ' + e.message; }
+  }, 300);
+}
+
 async function openEditor(id) {
   const it = await getItem(id); if (!it) return;
-  editing = it;
+  editing = it; edits = {};
   $('histListWrap').hidden = true; $('histEditor').hidden = false;
   $('histTitle').textContent = it.name.replace(/\.pdf$/, '');
   $('histMsg').textContent = '';
   const f = $('histFields'); f.innerHTML = '';
-  f.append(field('מספר תיק', 'caseNo', it.caseNo));
   if (it.cat === 'form') {
-    f.append(field('שם', 'name', it.edit.name), field('מספר זהות', 'id', it.edit.id));
+    f.append(field('מספר תיק', 'caseNo', it.caseNo), field('שם', 'name', it.edit.name), field('מספר זהות', 'id', it.edit.id));
+    for (const i of f.querySelectorAll('[data-key]')) {
+      edits[i.dataset.key] = i.value.trim();
+      i.addEventListener('input', () => { edits[i.dataset.key] = i.value.trim(); livePreview(); });
+    }
   } else {
-    f.append(field('סוג התיק בכותרת', 'prefix', it.edit.prefix), field('שורת התשלום', 'sentence', it.edit.sentence, true));
+    const parsed = parseSentence(it.edit.sentence) || {};
+    const state = { party: it.edit.party, who: it.edit.who || parsed.who || '', share: it.edit.share || parsed.share || '', amount: it.edit.amount || parsed.amount || '' };
+    edits = { ...state };
+    demandEditor({ container: f, state, ...hooks.demandOpts(), onChange: st => { edits = { ...st }; livePreview(); } });
   }
+  hooks.zoom($('histPreview'));
   await hooks.preview(it.bytes, $('histPreview'), it.cat === 'demand' ? 2 : 1);
 }
 
 async function saveEdits() {
   if (!editing) return;
-  const edits = {};
-  for (const i of $('histFields').querySelectorAll('[data-key]')) edits[i.dataset.key] = i.value.trim();
   $('histMsg').textContent = 'שומר…';
   try {
     const upd = await hooks.regenerate(editing, edits);
