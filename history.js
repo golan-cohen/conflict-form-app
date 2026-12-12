@@ -28,7 +28,7 @@ const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); 
 export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 export async function saveItem(item) { await tx('readwrite', st => st.put(item)); }
 export async function deleteItem(id) { await tx('readwrite', st => st.delete(id)); }
-async function allItems() { return tx('readonly', st => req(st.getAll())); }
+export async function allItems() { return tx('readonly', st => req(st.getAll())); }
 async function getItem(id) { return tx('readonly', st => req(st.get(id))); }
 
 // ---------- UI ----------
@@ -37,63 +37,22 @@ let editing = null;
 
 export function initHistory(h) {
   hooks = h;
-  $('histSearch').addEventListener('input', renderList);
-  $('histCat').addEventListener('change', renderList);
-  $('btnHistBack').addEventListener('click', () => { editing = null; $('histEditor').hidden = true; $('histListWrap').hidden = false; renderList(); });
+  $('btnHistBack').addEventListener('click', () => { editing = null; $('histEditor').hidden = true; hooks.back(); });
   $('btnHistSave').addEventListener('click', saveEdits);
   $('btnHistShare').addEventListener('click', async () => { const it = editing && await getItem(editing.id); if (it) hooks.share([it]); });
   $('btnHistDelete').addEventListener('click', async () => {
     if (!editing) return;
     await deleteItem(editing.id); editing = null;
-    $('histEditor').hidden = true; $('histListWrap').hidden = false; renderList();
+    $('histEditor').hidden = true; hooks.back();
   });
 }
 
-export async function refreshHistory() {
-  if (!$('viewHistory').hidden) await renderList();
-}
 
-const fmtDate = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' });
-const fmtTime = ms => new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+export const fmtDate = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' });
+export const fmtTime = ms => new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
 
-const openCases = new Set(); // folders the user opened stay open while editing
-const itemLabel = it => it.cat === 'form' ? CAT_LABEL.form
+export const itemLabel = it => it.cat === 'form' ? CAT_LABEL.form
   : 'דרישת תשלום ' + (it.name.match(/דרישת תשלום (.+?) [\d-]+\.pdf$/)?.[1] || '');
-
-// One folder per case number, newest case first; inside, that case's files, newest first.
-async function renderList() {
-  const q = $('histSearch').value.replace(/\s/g, '');
-  const cat = $('histCat').value;
-  const items = (await allItems())
-    .filter(it => (!cat || it.cat === cat) && (!q || (it.caseNo || '').includes(q) || it.name.replace(/\s/g, '').includes(q)))
-    .sort((a, b) => b.date - a.date);
-  const list = $('histList'); list.innerHTML = '';
-  $('histEmpty').hidden = items.length > 0;
-  const cases = new Map();
-  for (const it of items) { const k = it.caseNo || 'ללא מספר תיק'; if (!cases.has(k)) cases.set(k, []); cases.get(k).push(it); }
-  for (const [caseNo, its] of cases) {
-    const det = document.createElement('details'); det.className = 'grp case';
-    det.open = !!q || openCases.has(caseNo) || cases.size === 1;
-    det.addEventListener('toggle', () => { det.open ? openCases.add(caseNo) : openCases.delete(caseNo); });
-    const sum = document.createElement('summary');
-    const ttl = document.createElement('span'); ttl.className = 'case-title';
-    const ic = document.createElement('span'); ic.className = 'folder'; ic.setAttribute('aria-hidden', 'true');
-    const num = document.createElement('bdi'); num.textContent = caseNo;
-    ttl.append(ic, 'תיק ', num);
-    const meta = document.createElement('span'); meta.className = 'note case-meta';
-    meta.textContent = `${its.length} ${its.length === 1 ? 'קובץ' : 'קבצים'} · ${fmtDate(its[0].date)}`;
-    sum.append(ttl, meta); det.append(sum);
-    for (const it of its) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'hist-item';
-      const t = document.createElement('span'); t.className = 'hist-name'; t.textContent = itemLabel(it);
-      const m = document.createElement('span'); m.className = 'note'; m.textContent = `${fmtDate(it.date)} · ${fmtTime(it.date)}`;
-      b.append(t, m);
-      b.addEventListener('click', () => openEditor(it.id));
-      det.append(b);
-    }
-    list.append(det);
-  }
-}
 
 function field(label, key, value, multiline) {
   const l = document.createElement('label'); l.textContent = label;
@@ -116,10 +75,10 @@ function livePreview() {
   }, 300);
 }
 
-async function openEditor(id) {
+export async function openEditor(id) {
   const it = await getItem(id); if (!it) return;
   editing = it; edits = {};
-  $('histListWrap').hidden = true; $('histEditor').hidden = false;
+  $('histEditor').hidden = false;
   $('histTitle').textContent = itemLabel(it);
   $('histSub').textContent = 'תיק \u2066' + (it.caseNo || '') + '\u2069';
   $('histMsg').textContent = '';

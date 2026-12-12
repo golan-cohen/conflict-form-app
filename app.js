@@ -4,6 +4,8 @@ import * as core from './core.mjs';
 import { isAudio, transcribeFiles, initTranscribeUI, showModelStatus, restoreTranscripts } from './transcribe.js';
 import * as pay from './pay.mjs';
 import * as hist from './history.js';
+import * as casesView from './casesView.js';
+import { parseCase } from './cases.mjs';
 import { demandEditor, sentenceOf } from './demandEditor.js';
 import { enableZoom } from './zoom.js';
 
@@ -117,11 +119,11 @@ function goHome() {
   setMode(null); $('result').hidden = true; alertStatus(''); current = null;
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
-$('homeTitle').addEventListener('click', goHome);
+$('homeTitle').addEventListener('click', () => { casesView.flushCase(); goHome(); });
 $('btnHistory').addEventListener('click', async () => {
   const show = $('viewHistory').hidden;
   $('viewHistory').hidden = !show; $('viewSettings').hidden = true; $('viewMain').hidden = show;
-  if (show) { $('histEditor').hidden = true; $('histListWrap').hidden = false; await hist.refreshHistory(); }
+  if (show) await casesView.showList();
 });
 
 // ---------- app version (shown in Settings) ----------
@@ -195,6 +197,7 @@ async function handleFile(file) {
     $('caseNo').value = caseNo;
     current.caseType = pay.findCaseType(pages, caseNo);
     current.parties = pay.parseParties(pages);
+    try { await casesView.upsertFromPdf(parseCase(pages, caseNo), current.parties); } catch (e) { console.error(e); }
     current.session = { form: null, demand: {} }; // history ids for this file
     current.demandState = {}; current.demandMode = null;
     const split = pay.detectFeeSplit(pages);
@@ -245,6 +248,7 @@ async function render() {
   await loadFonts();
   const caseNo = safe($('caseNo').value);
   const mode = $('splitMode').value;
+  casesView.setPayers(caseNo, pay.MODES[mode].payers).catch(console.error);
   $('result').hidden = false; // visible before drawing, so previews get their real width
   // conflict-of-interest form
   formOut = null;
@@ -380,6 +384,10 @@ $('splitMode').addEventListener('change', render);
 $('filePick').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFile(f); e.target.value = ''; });
 
 async function shareFiles(list) {
+  for (const o of list) { // sharing moves the case forward in the case list
+    const m = o.name.match(/^(טופס ניגוד עניינים|דרישת תשלום).*?(\d{3,6}-\d{2}-\d{2})\.pdf$/);
+    if (m) casesView.onShared(m[2], m[1].startsWith('טופס') ? 'form' : 'demand').catch(console.error);
+  }
   const files = list.map(o => new File([o.bytes], o.name, { type: 'application/pdf' }));
   if (navigator.canShare && navigator.canShare({ files })) {
     try { await navigator.share({ files }); } catch (e) { /* cancelled */ }
@@ -420,8 +428,10 @@ async function takeSharedFiles() {
   return audio.length > 0;
 }
 
+casesView.initCases();
+$('btnCaseBack').addEventListener('click', async () => { await casesView.flushCase(); await casesView.showList(); });
 hist.initHistory({
-  regenerate, share: shareFiles, preview: drawPreview, zoom: enableZoom,
+  regenerate, share: shareFiles, preview: drawPreview, zoom: enableZoom, back: casesView.backToCase,
   demandOpts: () => ({
     total: settings.fee * (1 + settings.vat / 100),
     custom: () => settings.customShares || [],

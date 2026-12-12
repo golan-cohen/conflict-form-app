@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <button id="btnHistory" class="icon" type="button" aria-label="היסטוריה" title="היסטוריה"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 3"/></svg></button>
+  <button id="btnHistory" class="icon" type="button" aria-label="תיקים" title="תיקים"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
   <h1 id="homeTitle" role="button" tabindex="0" aria-label="מסך הבית">מדלן AI</h1>
   <button id="btnSettings" class="icon" type="button" aria-label="הגדרות" title="הגדרות"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </header>
@@ -77,19 +77,21 @@
 
   <section id="viewHistory" hidden>
     <div id="histListWrap">
-      <h2 class="sect">היסטוריה</h2>
-      <input id="histSearch" type="search" inputmode="numeric" placeholder="חיפוש לפי מספר תיק" autocomplete="off">
-      <select id="histCat">
-        <option value="">כל הקבצים</option>
-        <option value="form">טפסי ניגוד עניינים</option>
-        <option value="demand">דרישות תשלום</option>
-      </select>
-      <p id="histEmpty" class="note" hidden>אין קבצים להצגה.</p>
+      <h2 class="sect">תיקים</h2>
+      <input id="histSearch" type="search" placeholder="חיפוש לפי מספר תיק, שם או בית משפט" autocomplete="off">
+      <div id="statusChips" class="chips" role="group" aria-label="סינון לפי סטטוס"></div>
+      <p id="histEmpty" class="note" hidden>אין תיקים להצגה.</p>
       <div id="histList"></div>
-      <p class="note">כל תיקייה היא תיק. הקבצים נשמרים רק בטלפון הזה.</p>
+      <p class="note">התיקים והקבצים נשמרים רק בטלפון הזה.</p>
+    </div>
+    <div id="caseView" hidden>
+      <button id="btnCaseBack" type="button" class="link2">חזרה לתיקים</button>
+      <h2 id="caseHead" class="sect"></h2>
+      <p id="caseSaved" class="note saved" role="status"></p>
+      <div id="caseBody"></div>
     </div>
     <div id="histEditor" hidden>
-      <button id="btnHistBack" type="button" class="link2">חזרה לרשימה</button>
+      <button id="btnHistBack" type="button" class="link2">חזרה לתיק</button>
       <h2 id="histTitle" class="sect"></h2>
       <p id="histSub" class="note"></p>
       <div id="histFields"></div>
