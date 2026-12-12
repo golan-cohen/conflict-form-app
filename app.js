@@ -150,6 +150,7 @@ $('btnSave').addEventListener('click', async () => {
   if (current) await render();
 });
 $('btnWipe').addEventListener('click', async () => {
+  if (!confirm('האם אתה בטוח?\n\nכל הנתונים יימחקו מהטלפון: השם, תעודת הזהות, החתימה, קבצי הדוגמה וההגדרות. אי אפשר לשחזר אותם.')) return;
   await kvClear(); settings = EMPTY(); tplCache = null;
   showSettings(true);
 });
