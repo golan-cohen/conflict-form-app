@@ -166,6 +166,7 @@ function goHome() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 $('homeTitle').addEventListener('click', () => { casesView.flushCase(); nav.go({ v: 'home' }); });
+$('homeCases').addEventListener('click', () => nav.go({ v: 'cases' }));
 $('btnHistory').addEventListener('click', () => $('viewHistory').hidden ? nav.go({ v: 'cases' }) : nav.go({ v: 'home' }));
 
 // one function shows any screen; the phone's back button and the in-app buttons all go through it

@@ -181,3 +181,32 @@ button:where(:not(.primary, .danger, .icon, .link, .link2, .speed button, .hist-
 .notice-preview .np-b { font-weight:700; }
 .notice-preview .np-h { font-weight:700; color:#4F89D1; text-decoration:underline; text-align:center; font-size:1.05rem; margin:10px 0; }
 #noticeFields label { margin:10px 0; }
+
+/* ===== design 1: clean office ===== */
+:root { --blue:#2347d6; }
+body { background:#f3f5f9; }
+header { background:#fff; color:#14213d; box-shadow:0 1px 0 #e3e7ef; }
+header .icon { color:#2347d6; }
+h1 { font-weight:800; letter-spacing:-.2px; }
+
+/* home: task cards with icons */
+#viewMain > .pick { position:relative; text-align:right; padding:20px 76px 20px 18px !important; min-height:64px; display:flex; flex-direction:column; justify-content:center; }
+#viewMain > .pick::before { content:''; position:absolute; right:16px; top:50%; transform:translateY(-50%); width:46px; height:46px; border-radius:14px; background-repeat:no-repeat; background-position:center; background-size:26px; }
+#viewMain > .pick .hint { text-align:right; margin-top:4px; }
+#pickSep { display:none; }
+#viewMain > .pick + .pick, #viewMain > #audioPickLabel { margin-top:12px; }
+.homeCases { margin-top:12px; }
+
+#viewMain > .pick { background:#fff !important; color:#14213d !important; border:1px solid #e3e7ef !important; border-radius:18px !important; box-shadow:0 2px 10px rgba(20,33,61,.06); font-size:1.08rem; }
+#viewMain > .pick .hint { color:#6b7385 !important; font-size:.85rem; }
+#pdfPickLabel::before { background-color:#e8edff; background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%232347d6%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M14%203H7a2%202%200%200%200-2%202v14a2%202%200%200%200%202%202h10a2%202%200%200%200%202-2V8z%22/%3E%3Cpath%20d%3D%22M14%203v5h5%22/%3E%3Cpath%20d%3D%22M9%2013h6M9%2017h4%22/%3E%3C/svg%3E"); }
+#audioPickLabel::before { background-color:#e6f6ef; background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2313895a%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%229%22%20y%3D%223%22%20width%3D%226%22%20height%3D%2211%22%20rx%3D%223%22/%3E%3Cpath%20d%3D%22M5%2011a7%207%200%200%200%2014%200M12%2018v3%22/%3E%3C/svg%3E"); }
+.homeCases::before { background-color:#fff3e3; background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23c46a00%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M3%207a2%202%200%200%201%202-2h4l2%202h8a2%202%200%200%201%202%202v8a2%202%200%200%201-2%202H5a2%202%200%200%201-2-2z%22/%3E%3C/svg%3E"); }
+.grp, .card, .demand, .case-card, #txList li { border-radius:16px !important; border-color:#e3e7ef !important; box-shadow:0 2px 10px rgba(20,33,61,.05); }
+h2.sect { color:#14213d; border-right-color:#2347d6; }
+button, .pick { border-radius:12px; }
+
+body.mode-pdf #homeCases, body.mode-audio #homeCases { display:none !important; }
+#viewMain > button.pick { width:100%; font-weight:700; }
+#viewMain > .pick { min-height:104px; box-sizing:border-box; }
+#viewMain > .pick { margin:0 0 14px !important; }
