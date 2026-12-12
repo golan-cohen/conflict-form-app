@@ -82,3 +82,16 @@ header .icon { justify-self:center; }
 .sigbox img { display:block; margin-top:8px; }
 .grp .check { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .grp .check .note { flex-basis:100%; font-weight:400; }
+
+/* feel like an app: no browser tap flash, gentle press feedback, smooth screen changes */
+* { -webkit-tap-highlight-color: transparent; }
+button, .pick, .filebtn, summary, #homeTitle { -webkit-user-select:none; user-select:none; touch-action:manipulation; }
+button:focus, .pick:focus, summary:focus, #homeTitle:focus { outline:none; }
+button:focus-visible, summary:focus-visible { outline:2px solid #9db0ff; outline-offset:2px; }
+button, .pick, .filebtn, .hist-item { transition:transform .12s ease, filter .12s ease, background-color .2s ease; }
+button:active, .pick:active, .filebtn:active, .hist-item:active { transform:scale(.97); filter:brightness(.95); }
+#homeTitle { cursor:pointer; margin:0; }
+main > section:not([hidden]), #histEditor:not([hidden]), #histListWrap:not([hidden]), #result:not([hidden]) { animation: screenIn .26s cubic-bezier(.2,.7,.3,1); }
+.grp[open] > :not(summary) { animation: screenIn .2s ease; }
+@keyframes screenIn { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }

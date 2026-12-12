@@ -105,6 +105,12 @@ $('btnWipe').addEventListener('click', async () => {
   showSettings(true);
 });
 $('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
+function goHome() {
+  if (!settingsReady()) { showSettings(true); return; }
+  $('viewSettings').hidden = true; $('viewHistory').hidden = true; $('viewMain').hidden = false;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('homeTitle').addEventListener('click', goHome);
 $('btnHistory').addEventListener('click', async () => {
   const show = $('viewHistory').hidden;
   $('viewHistory').hidden = !show; $('viewSettings').hidden = true; $('viewMain').hidden = show;
