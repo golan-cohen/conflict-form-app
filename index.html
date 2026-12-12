@@ -36,6 +36,15 @@
     <label class="check"><input id="setTxHigh" type="checkbox"> תמלול בדיוק גבוה
       <span class="note">המודל בלי דחיסה. פחות טעויות, אבל הורדה חד-פעמית של כ-1.6 GB ותמלול איטי יותר.</span>
     </label>
+    <h2>דרישת תשלום</h2>
+    <label>קובץ דוגמה של דרישת תשלום (PDF)
+      <input id="setTpl" type="file" accept="application/pdf">
+    </label>
+    <p id="tplInfo" class="note"></p>
+    <div class="row">
+      <label>שכר טרחה (ש"ח, לפני מע"מ)<input id="setFee" inputmode="numeric"></label>
+      <label>מע"מ (%)<input id="setVat" inputmode="decimal"></label>
+    </div>
     <div class="row">
       <button id="btnSave" type="button" class="primary">שמירה</button>
       <button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button>
@@ -59,12 +68,33 @@
       <label><span id="caseNoLabel">מספר תיק:</span>
         <input id="caseNo" inputmode="text" autocomplete="off">
       </label>
-      <div class="row">
-        <button id="btnShare" type="button" class="primary">שיתוף</button>
-        <button id="btnDownload" type="button">שמירה לטלפון</button>
+      <button id="btnShareAll" type="button" class="primary wide">שיתוף כל הקבצים</button>
+
+      <div id="formSection">
+        <h2>טופס ניגוד עניינים</h2>
+        <div class="row">
+          <button id="btnShare" type="button">שיתוף הטופס</button>
+          <button id="btnDownload" type="button">שמירה לטלפון</button>
+        </div>
+        <p id="fileName" class="note"></p>
+        <canvas id="preview"></canvas>
       </div>
-      <p id="fileName" class="note"></p>
-      <canvas id="preview"></canvas>
+
+      <div id="demandSection">
+        <h2>דרישות תשלום</h2>
+        <label>חלוקת שכר הטרחה
+          <select id="splitMode">
+            <option value="half">חצי-חצי (תובעים ונתבעים)</option>
+            <option value="def">הנתבעים משלמים הכל</option>
+            <option value="pl">התובעים משלמים הכל</option>
+            <option value="third">שליש לכל צד (תובעים, נתבעים, צד ג')</option>
+          </select>
+        </label>
+        <p id="splitClause" class="note"></p>
+        <p id="splitWarn" class="warn" hidden>לא הצלחתי לקבוע בוודאות את החלוקה, נא לבדוק.</p>
+        <p id="demandNote" class="note"></p>
+        <div id="demandList"></div>
+      </div>
     </div>
 
     <hr>

@@ -2,6 +2,7 @@ import * as pdfjs from './vendor/pdf.min.mjs';
 const PDFLib = window.PDFLib, fontkit = window.fontkit;
 import * as core from './core.mjs';
 import { isAudio, transcribeFiles, initTranscribeUI, showModelStatus, restoreTranscripts } from './transcribe.js';
+import * as pay from './pay.mjs';
 
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -39,17 +40,17 @@ async function toTransparentPng(blob) {
 }
 
 // ---------- state ----------
-let settings = { name: '', id: '', sig: null, sigScale: 100, txHigh: false };
-let current = null; // { bytes, pages, formPage, old }
-let outBytes = null, outName = '';
-let fontBytes = null, measureFont = null;
+const EMPTY = () => ({ name: '', id: '', sig: null, sigScale: 100, tpl: null, tplName: '', fee: 8000, vat: 18, txHigh: false });
+let settings = EMPTY();
+let current = null;   // { bytes, pages, formPage }
+let formOut = null;   // { name, bytes }
+let demandsOut = [];  // [{ name, bytes, sentence }]
+let tplCache = null;  // { bytes, spots }
+let fontBytes = null, measureFont = null, serif = null;
 
 async function loadSettings() {
-  settings.name = (await kvGet('name')) || '';
-  settings.id = (await kvGet('id')) || '';
-  settings.sig = (await kvGet('sig')) || null;
-  settings.sigScale = (await kvGet('sigScale')) || 100;
-  settings.txHigh = !!(await kvGet('txHigh'));
+  const e = EMPTY();
+  for (const k of Object.keys(e)) { const v = await kvGet(k); settings[k] = v ?? e[k]; }
 }
 function settingsReady() { return settings.name && settings.id && settings.sig; }
 
@@ -57,6 +58,8 @@ function showSettings(show) {
   $('viewSettings').hidden = !show; $('viewMain').hidden = show;
   if (show) {
     $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale; $('setTxHigh').checked = settings.txHigh;
+    $('setFee').value = settings.fee; $('setVat').value = settings.vat;
+    $('tplInfo').textContent = settings.tpl ? `תבנית שמורה: ${settings.tplName}` : 'לא נשמרה תבנית';
     showSigPreview(settings.sig);
     showAppVersion();
   }
@@ -67,26 +70,37 @@ function showSigPreview(bytes) {
   img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' })); img.hidden = false;
 }
 
-let pendingSig = null;
+let pendingSig = null, pendingTpl = null;
 $('setSig').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   pendingSig = await toTransparentPng(f); showSigPreview(pendingSig);
 });
+$('setTpl').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  try {
+    const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
+    const spots = pay.findTemplateSpots(pages);
+    if (!spots.heading || !spots.payLine) { $('tplInfo').textContent = 'לא זיהיתי בקובץ הזה את שורת מספר התיק ואת שורת התשלום.'; return; }
+    pendingTpl = { bytes, name: f.name }; $('tplInfo').textContent = `תבנית חדשה: ${f.name} (תישמר בלחיצה על שמירה)`;
+  } catch (err) { $('tplInfo').textContent = 'לא הצלחתי לקרוא את הקובץ.'; }
+});
 $('btnSave').addEventListener('click', async () => {
   settings.name = $('setName').value.trim(); settings.id = $('setId').value.trim();
   settings.sigScale = Number($('setSigScale').value);
-  settings.txHigh = $('setTxHigh').checked; await kvSet('txHigh', settings.txHigh);
+  settings.txHigh = $('setTxHigh').checked;
+  settings.fee = Number($('setFee').value) || 8000; settings.vat = Number($('setVat').value) || 18;
   if (pendingSig) settings.sig = pendingSig;
-  await kvSet('name', settings.name); await kvSet('id', settings.id); await kvSet('sigScale', settings.sigScale);
-  if (settings.sig) await kvSet('sig', settings.sig);
-  pendingSig = null;
-  if (!settingsReady()) { alertStatus('חסרים פרטים: שם, ת"ז ותמונת חתימה.'); }
+  if (pendingTpl) { settings.tpl = pendingTpl.bytes; settings.tplName = pendingTpl.name; tplCache = null; }
+  for (const k of Object.keys(EMPTY())) await kvSet(k, settings[k]);
+  pendingSig = null; pendingTpl = null;
+  if (!settingsReady()) alertStatus('חסרים פרטים: שם, ת"ז ותמונת חתימה.');
   showSettings(!settingsReady());
   if (current) await render();
 });
 $('btnWipe').addEventListener('click', async () => {
-  await kvClear(); settings = { name: '', id: '', sig: null, sigScale: 100, txHigh: false };
-  $('setName').value = ''; $('setId').value = ''; showSigPreview(null);
+  await kvClear(); settings = EMPTY(); tplCache = null;
+  showSettings(true);
 });
 $('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
 
@@ -146,6 +160,7 @@ $('btnAppUpdate').addEventListener('click', async () => {
 });
 
 function alertStatus(msg) { $('status').textContent = msg; }
+const safe = s => s.trim().replace(/[\\/:*?"<>|]/g, '-');
 
 // ---------- processing ----------
 async function handleFile(file) {
@@ -155,42 +170,83 @@ async function handleFile(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
     const formPage = core.findFormPage(pages);
-    if (!formPage) {
-      alertStatus('לא מצאתי בקובץ את דף ההצהרה על ניגוד עניינים. ייתכן שהקובץ סרוק כתמונה ולא כטקסט.');
-      return;
-    }
-    const old = core.isOldForm(formPage);
-    current = { bytes, pages, formPage, old };
-    $('caseNo').value = core.findCaseNumber(pages, formPage);
-    $('caseNoLabel').textContent = $('caseNo').value ? 'מספר תיק שזוהה:' : 'מספר תיק:';
+    current = { bytes, pages, formPage };
+    const caseNo = core.findCaseNumber(pages, formPage);
+    $('caseNo').value = caseNo;
+    current.caseType = pay.findCaseType(pages, caseNo);
+    const split = pay.detectFeeSplit(pages);
+    $('splitMode').value = split.mode;
+    $('splitClause').textContent = split.clause
+      ? `לפי כתב המינוי: "${split.clause}"` : 'לא מצאתי בכתב המינוי סעיף על חלוקת שכר הטרחה, לכן נבחרה ברירת המחדל.';
+    $('splitWarn').hidden = split.sure;
+    $('caseNoLabel').textContent = caseNo ? 'מספר תיק שזוהה:' : 'מספר תיק:';
     await render();
-    let msg = `נמצא בעמוד ${formPage.index + 1}.`;
-    if (!$('caseNo').value) msg += ' לא מצאתי מספר תיק, נא להקליד.';
-    alertStatus(msg + ' בדקו את התצוגה ושתפו.');
+    const msg = [];
+    msg.push(formPage ? `טופס ניגוד עניינים נמצא בעמוד ${formPage.index + 1}.` : 'לא מצאתי בקובץ דף הצהרה על ניגוד עניינים.');
+    if (!caseNo) msg.push('לא מצאתי מספר תיק, נא להקליד.');
+    alertStatus(msg.join(' ') + ' בדקו ושתפו.');
   } catch (err) {
     console.error(err); alertStatus('שגיאה בעיבוד הקובץ: ' + err.message);
   }
 }
 
-async function render() {
-  if (!current) return;
+async function loadFonts() {
   if (!fontBytes) fontBytes = new Uint8Array(await (await fetch('fonts/hebrew.ttf')).arrayBuffer());
   if (!measureFont) measureFont = fontkit.create(fontBytes);
-  const t = core.computeTargets(current.formPage, { name: settings.name, id: settings.id, judge: '' },
-    s => measureFont.layout(s).advanceWidth);
-  const sigW = t.sig ? Math.max(95, t.sig.size * 9) * settings.sigScale / 100 : 0;
-  outBytes = await core.buildOutput({ PDFLib, fontkit }, current.bytes, current.formPage.index, t, fontBytes, settings.sig, sigW);
-  const caseNo = $('caseNo').value.trim().replace(/[\\/:*?"<>|]/g, '-');
-  outName = `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`;
-  $('fileName').textContent = outName;
-  $('result').hidden = false;
-  await drawPreview(outBytes);
+  if (!serif) serif = {
+    regular: new Uint8Array(await (await fetch('fonts/serif-Regular.ttf')).arrayBuffer()),
+    bold: new Uint8Array(await (await fetch('fonts/serif-Bold.ttf')).arrayBuffer()),
+  };
 }
 
-async function drawPreview(bytes) {
+async function render() {
+  if (!current) return;
+  await loadFonts();
+  const caseNo = safe($('caseNo').value);
+  // conflict-of-interest form
+  formOut = null;
+  if (current.formPage) {
+    const t = core.computeTargets(current.formPage, { name: settings.name, id: settings.id, judge: '' },
+      s => measureFont.layout(s).advanceWidth);
+    const sigW = t.sig ? Math.max(95, t.sig.size * 9) * settings.sigScale / 100 : 0;
+    const bytes = await core.buildOutput({ PDFLib, fontkit }, current.bytes, current.formPage.index, t, fontBytes, settings.sig, sigW);
+    formOut = { name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, bytes };
+  }
+  $('formSection').hidden = !formOut;
+  if (formOut) { $('fileName').textContent = formOut.name; await drawPreview(formOut.bytes, $('preview')); }
+  // payment demands
+  demandsOut = [];
+  $('demandList').innerHTML = '';
+  if (!settings.tpl) {
+    $('demandNote').textContent = 'כדי להפיק דרישות תשלום, יש להעלות בהגדרות קובץ דוגמה של דרישת תשלום (פעם אחת).';
+  } else if (!caseNo) {
+    $('demandNote').textContent = 'נא להקליד מספר תיק כדי להפיק דרישות תשלום.';
+  } else {
+    if (!tplCache) {
+      const { pages } = await core.readPages(pdfjs, settings.tpl, PDF_OPTS);
+      tplCache = { spots: pay.findTemplateSpots(pages) };
+    }
+    demandsOut = await pay.buildDemands({ PDFLib, fontkit }, settings.tpl, tplCache.spots,
+      { caseNo, caseType: current.caseType, mode: $('splitMode').value, fee: settings.fee, vat: settings.vat }, serif);
+    $('demandNote').textContent = '';
+    for (const d of demandsOut) {
+      const row = document.createElement('div'); row.className = 'demand';
+      const p = document.createElement('p'); p.textContent = d.sentence;
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'שיתוף ' + d.name.replace(/\.pdf$/, '');
+      b.addEventListener('click', () => shareFiles([d]));
+      const v = document.createElement('button'); v.type = 'button'; v.textContent = 'תצוגה'; v.className = 'link2';
+      const c = document.createElement('canvas'); c.hidden = true;
+      v.addEventListener('click', async () => { c.hidden = !c.hidden; if (!c.hidden) await drawPreview(d.bytes, c, 2); });
+      row.append(p, b, v, c); $('demandList').append(row);
+    }
+  }
+  $('btnShareAll').hidden = !(formOut || demandsOut.length);
+  $('result').hidden = false;
+}
+
+async function drawPreview(bytes, canvas, pageNo = 1) {
   const doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false, ...PDF_OPTS }).promise;
-  const page = await doc.getPage(1);
-  const canvas = $('preview');
+  const page = await doc.getPage(Math.min(pageNo, doc.numPages));
   const scale = (canvas.parentElement.clientWidth * devicePixelRatio) / page.getViewport({ scale: 1 }).width;
   const vp = page.getViewport({ scale });
   canvas.width = vp.width; canvas.height = vp.height;
@@ -198,23 +254,25 @@ async function drawPreview(bytes) {
 }
 
 let timer;
-for (const id of ['caseNo']) $(id).addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
-
+$('caseNo').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
+$('splitMode').addEventListener('change', render);
 $('filePick').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFile(f); e.target.value = ''; });
 
-$('btnShare').addEventListener('click', async () => {
-  const file = new File([outBytes], outName, { type: 'application/pdf' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: outName.replace(/\.pdf$/, '') }); } catch (e) { /* cancelled */ }
-  } else download();
-});
-$('btnDownload').addEventListener('click', download);
-function download() {
+async function shareFiles(list) {
+  const files = list.map(o => new File([o.bytes], o.name, { type: 'application/pdf' }));
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); } catch (e) { /* cancelled */ }
+  } else list.forEach(download);
+}
+function download(o) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([outBytes], { type: 'application/pdf' }));
-  a.download = outName; document.body.appendChild(a); a.click(); a.remove();
+  a.href = URL.createObjectURL(new Blob([o.bytes], { type: 'application/pdf' }));
+  a.download = o.name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
+$('btnShare').addEventListener('click', () => formOut && shareFiles([formOut]));
+$('btnDownload').addEventListener('click', () => formOut && download(formOut));
+$('btnShareAll').addEventListener('click', () => shareFiles([formOut, ...demandsOut].filter(Boolean)));
 
 // ---------- share target: files handed over by the service worker ----------
 // Returns true if voice messages were shared (so the settings screen shouldn't take over).

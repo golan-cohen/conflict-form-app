@@ -54,3 +54,12 @@ html { touch-action: manipulation; } /* no double-tap zoom */
 .pick.primary .hint { color:#dfe5ff; }
 .icon { background:none; border:none; color:#fff; padding:6px; line-height:0; border-radius:50%; }
 .icon:active { background:rgba(255,255,255,.2); }
+select { display:block; width:100%; font-size:1rem; padding:10px; margin-top:4px; border:1px solid #bbb; border-radius:8px; background:#fff; }
+.wide { width:100%; margin:6px 0 4px; }
+.warn { color:#b00020; font-weight:600; }
+.demand { background:#fff; border:1px solid #ddd; border-radius:10px; padding:10px; margin:10px 0; }
+.demand p { margin:0 0 8px; }
+.demand button { margin-left:8px; }
+.link2 { background:none; border:none; color:var(--blue); text-decoration:underline; }
+#formSection, #demandSection { border-top:1px solid #ddd; margin-top:16px; }
+.row label { flex:1; }
