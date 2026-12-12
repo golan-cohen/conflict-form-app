@@ -86,13 +86,23 @@ function dueInfo(c) {
   if (c.deadline?.days) return { text: `הגשה תוך ${c.deadline.days} ימים ${DEADLINE_FROM[c.deadline.from] || ''} (טרם ידוע)`, cls: '' };
   return { text: 'אין מועד הגשה', cls: 'none' };
 }
-const countOn = (obj, roles) => roles.filter(r => obj?.[r]?.on).length;
+// "שכ"ט: ✓ תובעים ✗ נתבעים" - who already did it, and who not yet
+const whoTag = (label, obj, roles) => el('span', { className: 'who' }, label + ':',
+  ...roles.map(r => el('b', { className: obj?.[r]?.on ? 'yes' : 'no', textContent: (obj?.[r]?.on ? '✓ ' : '✗ ') + ROLE[r] })));
 
 // ---------- list ----------
 let filter = 'active', current = null, rendering = false;
 
-export function initCases() {
+let hooks = {};
+export function initCases(h) {
+  hooks = h || {};
   $('histSearch').addEventListener('input', renderList);
+}
+
+// Keep the appointment letter with its case (one per case; a new upload replaces it).
+export async function saveAppointment(caseNo, bytes) {
+  if (!caseNo) return;
+  await hist.saveItem({ id: 'appt-' + caseNo, cat: 'appt', caseNo, name: `כתב מינוי ${caseNo}.pdf`, date: Date.now(), bytes });
 }
 
 export async function showList() {
@@ -102,10 +112,27 @@ export async function showList() {
 }
 
 async function syncFromFiles() {
-  // cases for files made before the case list existed
+  // cases for files made before the case list existed; fill their details from what was saved
   const items = await hist.allItems();
-  const have = new Set((await allCases()).map(c => c.caseNo));
-  for (const it of items) if (it.caseNo && !have.has(it.caseNo)) { have.add(it.caseNo); await putCase({ ...blank(it.caseNo), created: it.date }); }
+  const cases = new Map((await allCases()).map(c => [c.caseNo, c]));
+  for (const it of items) if (it.caseNo && !cases.has(it.caseNo)) { const c = { ...blank(it.caseNo), created: it.date }; cases.set(it.caseNo, c); await putCase(c); }
+  if (!hooks.parsePdf) return items;
+  for (const c of cases.values()) {
+    if (c.title && c.court && c.filledFrom === 'appt') continue;
+    const mine = items.filter(it => it.caseNo === c.caseNo);
+    const src = mine.find(it => it.cat === 'appt') || mine.find(it => it.cat === 'form' && it.edit?.base);
+    if (!src) continue;
+    const kind = src.cat === 'appt' ? 'appt' : 'form';
+    if (c.filledFrom === kind || c.filledFrom === 'appt') continue;
+    try {
+      const { parsed, parties } = await hooks.parsePdf(src.cat === 'appt' ? src.bytes : src.edit.base, c.caseNo);
+      await upsertFromPdf({ ...parsed, caseNo: c.caseNo }, parties);
+      const nc = await getCase(c.caseNo); nc.filledFrom = kind;
+      const dp = [...new Set(mine.filter(it => it.cat === 'demand' && it.edit?.party).map(it => it.edit.party))];
+      if (dp.length) nc.payers = ['pl', 'def', 'third'].filter(r => dp.includes(r));
+      await putCase(nc);
+    } catch (e) { console.error(e); }
+  }
   return items;
 }
 
@@ -137,8 +164,8 @@ async function renderList() {
         c.title ? el('span', { className: 'case-name', textContent: c.title }) : null,
         el('span', { className: 'case-due ' + due.cls, textContent: due.text }),
         el('span', { className: 'case-prog' },
-          el('span', { textContent: `חומר רפואי ${countOn(c.material, c.roles)}/${c.roles.length}` }),
-          el('span', { textContent: `שכ"ט ${countOn(c.paid, c.payers)}/${c.payers.length}` }),
+          whoTag('חומר רפואי', c.material, c.roles),
+          whoTag('שכ"ט', c.paid, c.payers),
           el('span', { textContent: c.exam?.date ? `בדיקה ${ltr(fmt(c.exam.date))}${c.exam.time ? ' ' + c.exam.time : ''}` : 'בדיקה: טרם נקבעה' }),
           el('span', { textContent: `חוו"ד: ${OPINION[c.opinion] || OPINION.none}` })));
       b.addEventListener('click', () => openCase(c.caseNo));
@@ -232,8 +259,25 @@ export async function openCase(caseNo) {
   notes.addEventListener('input', () => { c.notes = notes.value; saveSoon(); });
   v.append(el('div', { className: 'card' }, el('h3', { textContent: 'הערות' }), notes));
 
-  const files = (await hist.allItems()).filter(it => it.caseNo === c.caseNo).sort((a, b) => b.date - a.date);
+  const files = (await hist.allItems()).filter(it => it.caseNo === c.caseNo).sort((a, b) => (b.cat === 'appt') - (a.cat === 'appt') || b.date - a.date);
   const fl = el('div', { className: 'card' }, el('h3', { textContent: 'קבצים' }));
+  if (!files.some(it => it.cat === 'appt') && hooks.parsePdf) {
+    const pick = el('input', { type: 'file', accept: 'application/pdf', hidden: true });
+    const lab = el('label', { className: 'filebtn' }, 'הוספת כתב המינוי', pick);
+    pick.addEventListener('change', async () => {
+      const f = pick.files[0]; if (!f) return;
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      try {
+        const { parsed, parties } = await hooks.parsePdf(bytes, c.caseNo);
+        await flushCase();
+        await upsertFromPdf({ ...parsed, caseNo: c.caseNo }, parties);
+        await saveAppointment(c.caseNo, bytes);
+        const nc = await getCase(c.caseNo); nc.filledFrom = 'appt'; await putCase(nc);
+        await openCase(c.caseNo);
+      } catch (e) { alert('לא הצלחתי לקרוא את הקובץ: ' + e.message); }
+    });
+    fl.append(el('p', { className: 'note', textContent: 'כתב המינוי לא נשמר לתיק הזה. אפשר להוסיף אותו, והפרטים החסרים יושלמו ממנו.' }), lab);
+  }
   if (!files.length) fl.append(el('p', { className: 'note', textContent: 'אין קבצים לתיק הזה.' }));
   for (const it of files) {
     const b = el('button', { type: 'button', className: 'hist-item' },

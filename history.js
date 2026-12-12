@@ -5,7 +5,7 @@
 import { demandEditor, parseSentence, sentenceOf } from './demandEditor.js';
 
 const DB = 'coi-history', STORE = 'items';
-const CAT_LABEL = { form: 'טופס ניגוד עניינים', demand: 'דרישת תשלום' };
+const CAT_LABEL = { form: 'טופס ניגוד עניינים', demand: 'דרישת תשלום', appt: 'כתב מינוי' };
 const $ = id => document.getElementById(id);
 
 function db() {
@@ -51,7 +51,7 @@ export function initHistory(h) {
 export const fmtDate = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' });
 export const fmtTime = ms => new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
 
-export const itemLabel = it => it.cat === 'form' ? CAT_LABEL.form
+export const itemLabel = it => it.cat === 'appt' ? CAT_LABEL.appt : it.cat === 'form' ? CAT_LABEL.form
   : 'דרישת תשלום ' + (it.name.match(/דרישת תשלום (.+?) [\d-]+\.pdf$/)?.[1] || '');
 
 function field(label, key, value, multiline) {
@@ -83,7 +83,10 @@ export async function openEditor(id) {
   $('histSub').textContent = 'תיק \u2066' + (it.caseNo || '') + '\u2069';
   $('histMsg').textContent = '';
   const f = $('histFields'); f.innerHTML = '';
-  if (it.cat === 'form') {
+  $('btnHistSave').hidden = it.cat === 'appt';
+  if (it.cat === 'appt') {
+    // the original appointment letter: view and share only
+  } else if (it.cat === 'form') {
     f.append(field('מספר תיק', 'caseNo', it.caseNo), field('שם', 'name', it.edit.name), field('מספר זהות', 'id', it.edit.id));
     for (const i of f.querySelectorAll('[data-key]')) {
       edits[i.dataset.key] = i.value.trim();

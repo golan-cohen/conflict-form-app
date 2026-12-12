@@ -197,7 +197,10 @@ async function handleFile(file) {
     $('caseNo').value = caseNo;
     current.caseType = pay.findCaseType(pages, caseNo);
     current.parties = pay.parseParties(pages);
-    try { await casesView.upsertFromPdf(parseCase(pages, caseNo), current.parties); } catch (e) { console.error(e); }
+    try {
+      await casesView.upsertFromPdf(parseCase(pages, caseNo), current.parties);
+      await casesView.saveAppointment(caseNo, bytes);
+    } catch (e) { console.error(e); }
     current.session = { form: null, demand: {} }; // history ids for this file
     current.demandState = {}; current.demandMode = null;
     const split = pay.detectFeeSplit(pages);
@@ -428,7 +431,13 @@ async function takeSharedFiles() {
   return audio.length > 0;
 }
 
-casesView.initCases();
+casesView.initCases({
+  parsePdf: async (bytes, caseNo) => {
+    const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
+    const no = caseNo || core.findCaseNumber(pages, core.findFormPage(pages));
+    return { parsed: parseCase(pages, no), parties: pay.parseParties(pages) };
+  },
+});
 $('btnCaseBack').addEventListener('click', async () => { await casesView.flushCase(); await casesView.showList(); });
 hist.initHistory({
   regenerate, share: shareFiles, preview: drawPreview, zoom: enableZoom, back: casesView.backToCase,

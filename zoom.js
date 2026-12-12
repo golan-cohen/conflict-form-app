@@ -1,12 +1,12 @@
 // Pinch-zoom (and pan when zoomed) on a preview canvas only; the rest of the app stays unzoomable.
-// Double-tap toggles zoom.
+// Zoom only with a two-finger pinch (no double-tap zoom). One finger pans only while zoomed in.
 export function enableZoom(canvas) {
   if (canvas._zoomBox) return canvas._zoomBox;
   const box = document.createElement('div');
   box.className = 'zoombox';
   canvas.replaceWith(box); box.append(canvas);
   canvas._zoomBox = box;
-  let s = 1, tx = 0, ty = 0, g = null, lastTap = 0;
+  let s = 1, tx = 0, ty = 0, g = null;
   const apply = () => {
     canvas.style.transform = s === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${s})`;
     box.style.touchAction = s > 1 ? 'none' : 'pan-y';
@@ -25,12 +25,7 @@ export function enableZoom(canvas) {
       const a = pt(e.touches[0], r), b = pt(e.touches[1], r);
       g = { kind: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y), m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, s0: s, tx0: tx, ty0: ty };
     } else if (e.touches.length === 1) {
-      const p = pt(e.touches[0], r), now = Date.now();
-      if (now - lastTap < 300) { // double tap
-        if (s > 1) { s = 1; tx = 0; ty = 0; } else { s = 2.5; tx = p.x - p.x * s; ty = p.y - p.y * s; clamp(); }
-        apply(); lastTap = 0; g = null; e.preventDefault(); return;
-      }
-      lastTap = now;
+      const p = pt(e.touches[0], r);
       g = s > 1 ? { kind: 'pan', p0: p, tx0: tx, ty0: ty } : null;
     }
   }, { passive: false });

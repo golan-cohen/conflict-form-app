@@ -56,11 +56,14 @@ export function parseCase(pages, caseNo) {
     const nm = n => n.replace(/^שם\s*פרטי\s*צד\s*[אבג]['׳]?\s*/, '');
     out.title = `${nm(parties.pl[0])} נ' ${nm(parties.def[0])}${parties.def.length > 1 || parties.pl.length > 1 ? " ואח'" : ''}`;
   } else {
-    const i = head.findIndex(s => caseNo && s.replace(/\s/g, '').includes(caseNo));
+    // header line like 'ת"א 7058-12-25 פרזם נ' כלל חברה   23 ספטמבר 2026' (digits may come out reversed)
+    const i = head.slice(0, 8).findIndex(s => /\sנ['׳]\s|\sנגד\s/.test(s) && /\d{2,6}\s*-\s*\d{2}\s*-\s*\d{2,6}/.test(s));
     if (i >= 0) {
-      let t = head[i].replace(/\s/g, ' ').split(caseNo).pop() || '';
-      if (/נ['׳]|נגד/.test(t) && head[i + 1] && head[i + 1].length < 40 && !/בפני|לפני/.test(head[i + 1])) t += ' ' + head[i + 1];
-      out.title = clean(t.replace(/^[^א-ת]+/, ''));
+      let t = head[i].replace(new RegExp(`\\d{1,2}\\s*(${HEB_MONTHS.join('|')})\\s*\\d{4}`), '')
+        .replace(/^.*?\d{2,6}\s*-\s*\d{2}\s*-\s*\d{2,6}\s*/, '').trim();
+      const nx = head[i + 1];
+      if (nx && nx.length < 40 && /^[א-ת]/.test(nx) && !/בפני|לפני|תובע|נתבע|מינוי|הצהרת/.test(nx)) t += ' ' + nx;
+      out.title = clean(t);
     }
   }
 

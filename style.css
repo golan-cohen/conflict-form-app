@@ -171,3 +171,7 @@ button:where(:not(.primary, .danger, .icon, .link, .link2, .speed button, .hist-
 .party-row .check { display:flex; flex-wrap:nowrap; align-items:flex-start; flex:1 1 200px; min-width:0; }
 .party-row .check > span { flex:1; min-width:0; line-height:1.4; }
 .party-row .check input { margin-top:1px; }
+.case-prog span.who { display:inline-flex; gap:5px; align-items:center; }
+.who b { font-weight:700; }
+.who b.yes { color:#1b7f3b; }
+.who b.no { color:#9a9aa8; font-weight:600; }
