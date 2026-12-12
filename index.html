@@ -13,41 +13,56 @@
 </head>
 <body>
 <header>
-  <h1>מדלן AI</h1>
-  <div class="hdr-btns">
   <button id="btnHistory" class="icon" type="button" aria-label="היסטוריה" title="היסטוריה"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 3"/></svg></button>
+  <h1>מדלן AI</h1>
   <button id="btnSettings" class="icon" type="button" aria-label="הגדרות" title="הגדרות"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-  </div>
 </header>
 
 <main>
   <section id="viewSettings" hidden>
-    <h2>הגדרות (נשמרות רק בטלפון הזה)</h2>
-    <label>שם מלא כפי שיופיע בטופס
-      <input id="setName" autocomplete="off" placeholder='לדוגמה: ד"ר ישראל ישראלי'>
-    </label>
-    <label>מספר זהות
-      <input id="setId" inputmode="numeric" autocomplete="off">
-    </label>
-    <label>תמונת חתימה וחותמת
-      <input id="setSig" type="file" accept="image/*">
-    </label>
-    <div class="sigbox"><img id="sigPreview" alt="" hidden></div>
-    <label>גודל החתימה בטופס
-      <input id="setSigScale" type="range" min="60" max="160" value="100">
-    </label>
-    <label class="check"><input id="setTxHigh" type="checkbox"> תמלול בדיוק גבוה
-      <span class="note">המודל בלי דחיסה. פחות טעויות, אבל הורדה חד-פעמית של כ-1.6 GB ותמלול איטי יותר.</span>
-    </label>
-    <h2>דרישת תשלום</h2>
-    <label>קובץ דוגמה של דרישת תשלום (PDF)
-      <input id="setTpl" type="file" accept="application/pdf">
-    </label>
-    <p id="tplInfo" class="note"></p>
-    <div class="row">
-      <label>שכר טרחה (ש"ח, לפני מע"מ)<input id="setFee" inputmode="numeric"></label>
-      <label>מע"מ (%)<input id="setVat" inputmode="decimal"></label>
-    </div>
+    <h2>הגדרות</h2>
+    <p class="note">לוחצים על נושא כדי לפתוח את ההגדרות שלו. הכל נשמר רק בטלפון הזה.</p>
+
+    <details id="grpForm" class="grp">
+      <summary>טופס ניגוד עניינים</summary>
+      <label>שם מלא כפי שיופיע בטופס
+        <input id="setName" autocomplete="off" placeholder='לדוגמה: ד"ר ישראל ישראלי'>
+      </label>
+      <label>מספר זהות
+        <input id="setId" inputmode="numeric" autocomplete="off">
+      </label>
+      <div class="fld">
+        <span class="lbl">תמונת חתימה וחותמת</span>
+        <label class="filebtn">בחירת תמונה<input id="setSig" type="file" accept="image/*" hidden></label>
+        <div class="sigbox"><img id="sigPreview" alt="" hidden></div>
+      </div>
+      <label>גודל החתימה בטופס
+        <input id="setSigScale" type="range" min="60" max="160" value="100">
+      </label>
+    </details>
+
+    <details id="grpPay" class="grp">
+      <summary>דרישת תשלום</summary>
+      <div class="fld">
+        <span class="lbl">קובץ דוגמה של דרישת תשלום (PDF)</span>
+        <label class="filebtn">בחירת קובץ<input id="setTpl" type="file" accept="application/pdf" hidden></label>
+        <p id="tplInfo" class="note"></p>
+      </div>
+      <label>שכר טרחה בש"ח, לפני מע"מ
+        <input id="setFee" inputmode="numeric">
+      </label>
+      <label>מע"מ באחוזים
+        <input id="setVat" inputmode="decimal">
+      </label>
+    </details>
+
+    <details id="grpTx" class="grp">
+      <summary>תמלול הודעות קוליות</summary>
+      <label class="check"><input id="setTxHigh" type="checkbox"> תמלול בדיוק גבוה
+        <span class="note">המודל בלי דחיסה. פחות טעויות, אבל הורדה חד-פעמית של כ-1.6 GB ותמלול איטי יותר.</span>
+      </label>
+    </details>
+
     <div class="row">
       <button id="btnSave" type="button" class="primary">שמירה</button>
       <button id="btnWipe" type="button" class="danger">מחיקת כל הנתונים מהטלפון</button>

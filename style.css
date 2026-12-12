@@ -1,7 +1,7 @@
 [hidden] { display:none !important; } /* buttons set display:inline-block, which otherwise overrides the hidden attribute */
 :root { --blue:#1f40d9; font-family: system-ui, "Segoe UI", Arial, sans-serif; }
 body { margin:0; background:#f5f6fa; color:#111; }
-header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; background:var(--blue); color:#fff; }
+header { display:grid; grid-template-columns:48px 1fr 48px; align-items:center; padding:12px 16px; background:var(--blue); color:#fff; }
 h1 { font-size:1.15rem; margin:0; } h2 { font-size:1rem; }
 main { padding:16px; max-width:640px; margin:auto; }
 label { display:block; margin:12px 0; font-weight:600; }
@@ -63,9 +63,22 @@ select { display:block; width:100%; font-size:1rem; padding:10px; margin-top:4px
 .link2 { background:none; border:none; color:var(--blue); text-decoration:underline; }
 #formSection, #demandSection { border-top:1px solid #ddd; margin-top:16px; }
 .row label { flex:1; }
-.hdr-btns { display:flex; gap:4px; }
 #histSearch { display:block; width:100%; box-sizing:border-box; font-size:1rem; padding:10px; margin:8px 0; border:1px solid #bbb; border-radius:8px; }
 #histList h3 { font-size:.95rem; color:#555; margin:16px 0 6px; }
 .hist-item { display:flex; flex-direction:column; align-items:flex-start; width:100%; text-align:right; margin:6px 0; gap:2px; }
 .hist-name { font-weight:600; }
 #histFields textarea { display:block; width:100%; box-sizing:border-box; font-size:1rem; padding:10px; margin-top:4px; border:1px solid #bbb; border-radius:8px; font-family:inherit; }
+header h1 { text-align:center; }
+header .icon { justify-self:center; }
+.grp { background:#fff; border:1px solid #ddd; border-radius:12px; margin:10px 0; padding:0 14px; }
+.grp > summary { font-weight:700; font-size:1.05rem; padding:14px 0; cursor:pointer; list-style:none; display:flex; justify-content:space-between; align-items:center; }
+.grp > summary::-webkit-details-marker { display:none; }
+.grp > summary::after { content:'▾'; color:#777; transition:transform .2s; }
+.grp[open] > summary::after { transform:rotate(180deg); }
+.grp[open] { padding-bottom:12px; }
+.grp label, .grp .fld { display:block; margin:12px 0; }
+.fld .lbl { display:block; font-weight:600; margin-bottom:6px; }
+.filebtn { display:inline-block !important; margin:0 !important; font-weight:600; font-size:1rem; padding:10px 16px; border-radius:10px; border:1px solid var(--blue); color:var(--blue); background:#fff; cursor:pointer; }
+.sigbox img { display:block; margin-top:8px; }
+.grp .check { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.grp .check .note { flex-basis:100%; font-weight:400; }

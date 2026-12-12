@@ -62,6 +62,7 @@ function showSettings(show) {
     $('setFee').value = settings.fee; $('setVat').value = settings.vat;
     $('tplInfo').textContent = settings.tpl ? `תבנית שמורה: ${settings.tplName}` : 'לא נשמרה תבנית';
     showSigPreview(settings.sig);
+    if (!settingsReady()) $('grpForm').open = true;
     showAppVersion();
   }
 }
