@@ -255,7 +255,7 @@ async function render() {
     formOut = { name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, bytes: out, edit: { base: current.formBase, ...who } };
   }
   $('formSection').hidden = !formOut;
-  if (formOut) { $('fileName').textContent = formOut.name; enableZoom($('preview')); await drawPreview(formOut.bytes, $('preview')); }
+  if (formOut) { enableZoom($('preview')); await drawPreview(formOut.bytes, $('preview')); }
   // payment demands
   demandsOut = [];
   $('demandList').innerHTML = '';
@@ -283,10 +283,15 @@ async function render() {
       const row = document.createElement('div'); row.className = 'demand';
       const fields = document.createElement('div');
       const c = document.createElement('canvas');
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'primary';
-      b.textContent = 'שיתוף ' + d.name.replace(/\.pdf$/, '');
+      // same actions, same look as the form: share (primary) + save to phone, above the preview
+      const acts = document.createElement('div'); acts.className = 'actions';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'primary'; b.textContent = 'שיתוף';
       b.addEventListener('click', () => shareFiles([d]));
-      row.append(fields, b, c); $('demandList').append(row);
+      const dl = document.createElement('button'); dl.type = 'button'; dl.textContent = 'שמירה לטלפון';
+      dl.addEventListener('click', () => download(d));
+      acts.append(b, dl);
+      row.className = 'demand card';
+      row.append(fields, acts, c); $('demandList').append(row);
       enableZoom(c);
       let t;
       demandEditor({

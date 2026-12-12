@@ -111,3 +111,27 @@ body.mode-audio #pdfPickLabel, body.mode-audio #pickSep, body.mode-audio #result
 .zoombox { overflow:hidden; touch-action:pan-y; margin-top:12px; border-radius:4px; box-shadow:0 1px 4px rgba(0,0,0,.2); background:#fff; }
 .zoombox canvas { display:block; margin:0; box-shadow:none; transform-origin:0 0; will-change:transform; }
 .zoombox.zoomed { box-shadow:0 0 0 2px var(--blue); }
+/* one look everywhere: section headings, cards, action rows */
+h2.sect { font-size:1.2rem; font-weight:800; color:#14286e; margin:20px 0 10px; padding-right:10px; border-right:4px solid var(--blue); line-height:1.3; }
+main > section > h2.sect:first-child, #histListWrap > h2.sect:first-child { margin-top:4px; }
+#formSection, #demandSection { border-top:none; margin-top:8px; }
+.card { background:#fff; border:1px solid #ddd; border-radius:12px; padding:12px; margin:10px 0; }
+.actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:10px 0 0; }
+.actions:has(> :nth-child(3)) { grid-template-columns:1.4fr 1fr 1fr; }
+.actions button { width:100%; margin:0; font-weight:700; padding:12px 8px; }
+button:where(:not(.primary, .danger, .icon, .link, .link2, .speed button, .hist-item)) { color:var(--blue); border-color:var(--blue); background:#fff; font-weight:600; }
+.speed button:not(.on) { color:#111; border-color:#bbb; font-weight:400; }
+.demand button { margin-left:0; }
+.demand.card { padding:12px; }
+#histMsg:empty { display:none; }
+/* history: one folder per case */
+.grp.case { padding:0 12px; }
+.grp.case > summary { gap:8px; flex-wrap:wrap; }
+.case-title { display:flex; align-items:center; gap:8px; font-weight:800; }
+.case-title bdi { direction:ltr; unicode-bidi:isolate; }
+.case-meta { margin-inline-start:auto; font-weight:400; }
+.folder { width:22px; height:17px; background:var(--blue); border-radius:3px; position:relative; flex:none; }
+.folder::before { content:''; position:absolute; top:-4px; right:0; width:10px; height:5px; background:var(--blue); border-radius:3px 3px 0 0; }
+.grp.case[open] > summary::after { transform:rotate(180deg); }
+.grp.case .hist-item { border-color:#e3e6ee; background:#f8f9fc; color:#111; }
+.grp.case[open] { padding-bottom:8px; }

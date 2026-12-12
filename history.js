@@ -53,9 +53,14 @@ export async function refreshHistory() {
   if (!$('viewHistory').hidden) await renderList();
 }
 
-const fmtDay = ms => new Date(ms).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const fmtDate = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' });
 const fmtTime = ms => new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
 
+const openCases = new Set(); // folders the user opened stay open while editing
+const itemLabel = it => it.cat === 'form' ? CAT_LABEL.form
+  : 'דרישת תשלום ' + (it.name.match(/דרישת תשלום (.+?) [\d-]+\.pdf$/)?.[1] || '');
+
+// One folder per case number, newest case first; inside, that case's files, newest first.
 async function renderList() {
   const q = $('histSearch').value.replace(/\s/g, '');
   const cat = $('histCat').value;
@@ -64,16 +69,29 @@ async function renderList() {
     .sort((a, b) => b.date - a.date);
   const list = $('histList'); list.innerHTML = '';
   $('histEmpty').hidden = items.length > 0;
-  let day = '';
-  for (const it of items) {
-    const d = fmtDay(it.date);
-    if (d !== day) { day = d; const h = document.createElement('h3'); h.textContent = d; list.append(h); }
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'hist-item';
-    const t = document.createElement('span'); t.className = 'hist-name'; t.textContent = it.name.replace(/\.pdf$/, '');
-    const m = document.createElement('span'); m.className = 'note'; m.textContent = `${CAT_LABEL[it.cat] || ''} · ${fmtTime(it.date)}`;
-    b.append(t, m);
-    b.addEventListener('click', () => openEditor(it.id));
-    list.append(b);
+  const cases = new Map();
+  for (const it of items) { const k = it.caseNo || 'ללא מספר תיק'; if (!cases.has(k)) cases.set(k, []); cases.get(k).push(it); }
+  for (const [caseNo, its] of cases) {
+    const det = document.createElement('details'); det.className = 'grp case';
+    det.open = !!q || openCases.has(caseNo) || cases.size === 1;
+    det.addEventListener('toggle', () => { det.open ? openCases.add(caseNo) : openCases.delete(caseNo); });
+    const sum = document.createElement('summary');
+    const ttl = document.createElement('span'); ttl.className = 'case-title';
+    const ic = document.createElement('span'); ic.className = 'folder'; ic.setAttribute('aria-hidden', 'true');
+    const num = document.createElement('bdi'); num.textContent = caseNo;
+    ttl.append(ic, 'תיק ', num);
+    const meta = document.createElement('span'); meta.className = 'note case-meta';
+    meta.textContent = `${its.length} ${its.length === 1 ? 'קובץ' : 'קבצים'} · ${fmtDate(its[0].date)}`;
+    sum.append(ttl, meta); det.append(sum);
+    for (const it of its) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'hist-item';
+      const t = document.createElement('span'); t.className = 'hist-name'; t.textContent = itemLabel(it);
+      const m = document.createElement('span'); m.className = 'note'; m.textContent = `${fmtDate(it.date)} · ${fmtTime(it.date)}`;
+      b.append(t, m);
+      b.addEventListener('click', () => openEditor(it.id));
+      det.append(b);
+    }
+    list.append(det);
   }
 }
 
@@ -102,7 +120,8 @@ async function openEditor(id) {
   const it = await getItem(id); if (!it) return;
   editing = it; edits = {};
   $('histListWrap').hidden = true; $('histEditor').hidden = false;
-  $('histTitle').textContent = it.name.replace(/\.pdf$/, '');
+  $('histTitle').textContent = itemLabel(it);
+  $('histSub').textContent = 'תיק \u2066' + (it.caseNo || '') + '\u2069';
   $('histMsg').textContent = '';
   const f = $('histFields'); f.innerHTML = '';
   if (it.cat === 'form') {
@@ -128,7 +147,7 @@ async function saveEdits() {
     const upd = await hooks.regenerate(editing, edits);
     const item = { ...editing, ...upd, date: Date.now() }; // replaces the old file
     await saveItem(item); editing = item;
-    $('histTitle').textContent = item.name.replace(/\.pdf$/, '');
+    $('histTitle').textContent = itemLabel(item); $('histSub').textContent = 'תיק \u2066' + (item.caseNo || '') + '\u2069';
     await hooks.preview(item.bytes, $('histPreview'), item.cat === 'demand' ? 2 : 0);
     $('histMsg').textContent = 'נשמר. הקובץ החדש החליף את הקודם.';
     hooks.share([item]);
