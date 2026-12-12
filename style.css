@@ -63,3 +63,9 @@ select { display:block; width:100%; font-size:1rem; padding:10px; margin-top:4px
 .link2 { background:none; border:none; color:var(--blue); text-decoration:underline; }
 #formSection, #demandSection { border-top:1px solid #ddd; margin-top:16px; }
 .row label { flex:1; }
+.hdr-btns { display:flex; gap:4px; }
+#histSearch { display:block; width:100%; box-sizing:border-box; font-size:1rem; padding:10px; margin:8px 0; border:1px solid #bbb; border-radius:8px; }
+#histList h3 { font-size:.95rem; color:#555; margin:16px 0 6px; }
+.hist-item { display:flex; flex-direction:column; align-items:flex-start; width:100%; text-align:right; margin:6px 0; gap:2px; }
+.hist-name { font-weight:600; }
+#histFields textarea { display:block; width:100%; box-sizing:border-box; font-size:1rem; padding:10px; margin-top:4px; border:1px solid #bbb; border-radius:8px; font-family:inherit; }

@@ -3,6 +3,7 @@ const PDFLib = window.PDFLib, fontkit = window.fontkit;
 import * as core from './core.mjs';
 import { isAudio, transcribeFiles, initTranscribeUI, showModelStatus, restoreTranscripts } from './transcribe.js';
 import * as pay from './pay.mjs';
+import * as hist from './history.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -55,7 +56,7 @@ async function loadSettings() {
 function settingsReady() { return settings.name && settings.id && settings.sig; }
 
 function showSettings(show) {
-  $('viewSettings').hidden = !show; $('viewMain').hidden = show;
+  $('viewSettings').hidden = !show; $('viewMain').hidden = show; $('viewHistory').hidden = true;
   if (show) {
     $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale; $('setTxHigh').checked = settings.txHigh;
     $('setFee').value = settings.fee; $('setVat').value = settings.vat;
@@ -103,6 +104,11 @@ $('btnWipe').addEventListener('click', async () => {
   showSettings(true);
 });
 $('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
+$('btnHistory').addEventListener('click', async () => {
+  const show = $('viewHistory').hidden;
+  $('viewHistory').hidden = !show; $('viewSettings').hidden = true; $('viewMain').hidden = show;
+  if (show) { $('histEditor').hidden = true; $('histListWrap').hidden = false; await hist.refreshHistory(); }
+});
 
 // ---------- app version (shown in Settings) ----------
 // The version is the service worker's cache name (coi-vNN), so it changes with every release.
@@ -174,6 +180,9 @@ async function handleFile(file) {
     const caseNo = core.findCaseNumber(pages, formPage);
     $('caseNo').value = caseNo;
     current.caseType = pay.findCaseType(pages, caseNo);
+    current.parties = pay.parseParties(pages);
+    current.session = { form: null, demand: {} }; // history ids for this file
+    $('thirdName').value = current.parties.third.join(', ');
     const split = pay.detectFeeSplit(pages);
     $('splitMode').value = split.mode;
     $('splitClause').textContent = split.clause
@@ -199,18 +208,37 @@ async function loadFonts() {
   };
 }
 
+// Fill the conflict form on its page(s) of `bytes` (pages list from readPages).
+async function fillForm(bytes, pages, formPage, who) {
+  const fps = core.findFormPages(pages, formPage);
+  const ts = fps.map(pg => core.computeTargets(pg, { name: who.name, id: who.id, judge: '' }, s => measureFont.layout(s).advanceWidth));
+  const sz = (ts.find(t => t.sig) || {}).sig?.size || 10;
+  const sigW = Math.max(95, sz * 9) * settings.sigScale / 100;
+  const out = await core.buildOutput({ PDFLib, fontkit }, bytes, fps.map(p => p.index), ts, fontBytes, settings.sig, sigW);
+  return { out, idxs: fps.map(p => p.index) };
+}
+
+async function ensureTemplate() {
+  if (!tplCache) {
+    const { pages } = await core.readPages(pdfjs, settings.tpl, PDF_OPTS);
+    tplCache = { spots: pay.findTemplateSpots(pages) };
+  }
+  return tplCache.spots;
+}
+
 async function render() {
   if (!current) return;
   await loadFonts();
   const caseNo = safe($('caseNo').value);
+  const mode = $('splitMode').value;
+  $('thirdWrap').hidden = mode !== 'third';
   // conflict-of-interest form
   formOut = null;
   if (current.formPage) {
-    const t = core.computeTargets(current.formPage, { name: settings.name, id: settings.id, judge: '' },
-      s => measureFont.layout(s).advanceWidth);
-    const sigW = t.sig ? Math.max(95, t.sig.size * 9) * settings.sigScale / 100 : 0;
-    const bytes = await core.buildOutput({ PDFLib, fontkit }, current.bytes, current.formPage.index, t, fontBytes, settings.sig, sigW);
-    formOut = { name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, bytes };
+    const who = { name: settings.name, id: settings.id };
+    const { out, idxs } = await fillForm(current.bytes, current.pages, current.formPage, who);
+    if (!current.formBase) current.formBase = await core.extractPages({ PDFLib }, current.bytes, idxs);
+    formOut = { name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, bytes: out, edit: { base: current.formBase, ...who } };
   }
   $('formSection').hidden = !formOut;
   if (formOut) { $('fileName').textContent = formOut.name; await drawPreview(formOut.bytes, $('preview')); }
@@ -222,12 +250,9 @@ async function render() {
   } else if (!caseNo) {
     $('demandNote').textContent = 'נא להקליד מספר תיק כדי להפיק דרישות תשלום.';
   } else {
-    if (!tplCache) {
-      const { pages } = await core.readPages(pdfjs, settings.tpl, PDF_OPTS);
-      tplCache = { spots: pay.findTemplateSpots(pages) };
-    }
-    demandsOut = await pay.buildDemands({ PDFLib, fontkit }, settings.tpl, tplCache.spots,
-      { caseNo, caseType: current.caseType, mode: $('splitMode').value, fee: settings.fee, vat: settings.vat }, serif);
+    const spots = await ensureTemplate();
+    demandsOut = await pay.buildDemands({ PDFLib, fontkit }, settings.tpl, spots,
+      { caseNo, caseType: current.caseType, mode, fee: settings.fee, vat: settings.vat, names: { third: $('thirdName').value } }, serif);
     $('demandNote').textContent = '';
     for (const d of demandsOut) {
       const row = document.createElement('div'); row.className = 'demand';
@@ -242,6 +267,41 @@ async function render() {
   }
   $('btnShareAll').hidden = !(formOut || demandsOut.length);
   $('result').hidden = false;
+  await saveSession(caseNo);
+}
+
+// Keep this file's outputs in history; re-renders update the same entries.
+async function saveSession(caseNo) {
+  const ses = current.session, now = Date.now();
+  if (formOut) {
+    ses.form ??= hist.newId();
+    await hist.saveItem({ id: ses.form, cat: 'form', caseNo, name: formOut.name, date: now, bytes: formOut.bytes, edit: formOut.edit });
+  }
+  const keep = new Set();
+  for (const d of demandsOut) {
+    ses.demand[d.party] ??= hist.newId(); keep.add(d.party);
+    await hist.saveItem({ id: ses.demand[d.party], cat: 'demand', caseNo, name: d.name, date: now, bytes: d.bytes,
+      edit: { party: d.party, prefix: d.prefix, sentence: d.sentence } });
+  }
+  for (const [party, id] of Object.entries(ses.demand)) if (!keep.has(party)) { await hist.deleteItem(id); delete ses.demand[party]; }
+}
+
+// Re-make a history file after manual edits.
+async function regenerate(item, e) {
+  await loadFonts();
+  const caseNo = safe(e.caseNo || '');
+  if (item.cat === 'form') {
+    const { pages } = await core.readPages(pdfjs, item.edit.base, PDF_OPTS);
+    const fp = core.findFormPage(pages);
+    if (!fp) throw new Error('לא נמצא דף הטופס בקובץ השמור');
+    const who = { name: e.name, id: e.id };
+    const { out } = await fillForm(item.edit.base, pages, fp, who);
+    return { bytes: out, caseNo, name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, edit: { ...item.edit, ...who } };
+  }
+  if (!settings.tpl) throw new Error('חסרה תבנית דרישת תשלום בהגדרות');
+  const spots = await ensureTemplate();
+  const bytes = await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, { caseNo, prefix: e.prefix, sentence: e.sentence }, serif);
+  return { bytes, caseNo, name: pay.demandFileName(item.edit.party, caseNo), edit: { ...item.edit, prefix: e.prefix, sentence: e.sentence } };
 }
 
 async function drawPreview(bytes, canvas, pageNo = 1) {
@@ -256,6 +316,7 @@ async function drawPreview(bytes, canvas, pageNo = 1) {
 let timer;
 $('caseNo').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
 $('splitMode').addEventListener('change', render);
+$('thirdName').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 600); });
 $('filePick').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFile(f); e.target.value = ''; });
 
 async function shareFiles(list) {
@@ -298,6 +359,8 @@ async function takeSharedFiles() {
   if (pdf) await handleFile(pdf.file);
   return audio.length > 0;
 }
+
+hist.initHistory({ regenerate, share: shareFiles, preview: drawPreview });
 
 // ---------- start ----------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

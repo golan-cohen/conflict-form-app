@@ -14,7 +14,10 @@
 <body>
 <header>
   <h1>מדלן AI</h1>
+  <div class="hdr-btns">
+  <button id="btnHistory" class="icon" type="button" aria-label="היסטוריה" title="היסטוריה"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 3"/></svg></button>
   <button id="btnSettings" class="icon" type="button" aria-label="הגדרות" title="הגדרות"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+  </div>
 </header>
 
 <main>
@@ -57,6 +60,33 @@
     </div>
   </section>
 
+  <section id="viewHistory" hidden>
+    <div id="histListWrap">
+      <h2>היסטוריה</h2>
+      <input id="histSearch" type="search" inputmode="numeric" placeholder="חיפוש לפי מספר תיק" autocomplete="off">
+      <select id="histCat">
+        <option value="">כל הקבצים</option>
+        <option value="form">טפסי ניגוד עניינים</option>
+        <option value="demand">דרישות תשלום</option>
+      </select>
+      <p id="histEmpty" class="note" hidden>אין קבצים להצגה.</p>
+      <div id="histList"></div>
+      <p class="note">הקבצים נשמרים רק בטלפון הזה.</p>
+    </div>
+    <div id="histEditor" hidden>
+      <button id="btnHistBack" type="button" class="link2">חזרה לרשימה</button>
+      <h2 id="histTitle"></h2>
+      <div id="histFields"></div>
+      <div class="row">
+        <button id="btnHistSave" type="button" class="primary">שמירת השינויים ושיתוף</button>
+        <button id="btnHistShare" type="button">שיתוף</button>
+        <button id="btnHistDelete" type="button" class="danger">מחיקה</button>
+      </div>
+      <p id="histMsg" class="note" role="status"></p>
+      <canvas id="histPreview"></canvas>
+    </div>
+  </section>
+
   <section id="viewMain">
     <label class="pick primary">בחירת קובץ PDF
       <small class="hint">ממלא וחותם את טופס ניגוד העניינים</small>
@@ -89,6 +119,9 @@
             <option value="pl">התובעים משלמים הכל</option>
             <option value="third">שליש לכל צד (תובעים, נתבעים, צד ג')</option>
           </select>
+        </label>
+        <label id="thirdWrap" hidden>שם צד ג' (מכתב המינוי)
+          <input id="thirdName" autocomplete="off">
         </label>
         <p id="splitClause" class="note"></p>
         <p id="splitWarn" class="warn" hidden>לא הצלחתי לקבוע בוודאות את החלוקה, נא לבדוק.</p>

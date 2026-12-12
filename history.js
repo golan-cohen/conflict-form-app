@@ -1,0 +1,118 @@
+// History of every PDF the app produced, kept only on this phone (IndexedDB "coi-history").
+// Items: { id, cat: 'form' | 'demand', caseNo, name, date, bytes, edit: {...} }
+// edit holds what is needed to re-make the file after a manual change.
+
+const DB = 'coi-history', STORE = 'items';
+const CAT_LABEL = { form: 'טופס ניגוד עניינים', demand: 'דרישת תשלום' };
+const $ = id => document.getElementById(id);
+
+function db() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function tx(mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(STORE, mode); const st = t.objectStore(STORE);
+    let out; Promise.resolve(fn(st)).then(v => { out = v; });
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error);
+  });
+}
+const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+
+export const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export async function saveItem(item) { await tx('readwrite', st => st.put(item)); }
+export async function deleteItem(id) { await tx('readwrite', st => st.delete(id)); }
+async function allItems() { return tx('readonly', st => req(st.getAll())); }
+async function getItem(id) { return tx('readonly', st => req(st.get(id))); }
+
+// ---------- UI ----------
+let hooks = null; // { regenerate(item, edits) -> {bytes, name, caseNo, edit}, share(list), preview(bytes, canvas) }
+let editing = null;
+
+export function initHistory(h) {
+  hooks = h;
+  $('histSearch').addEventListener('input', renderList);
+  $('histCat').addEventListener('change', renderList);
+  $('btnHistBack').addEventListener('click', () => { editing = null; $('histEditor').hidden = true; $('histListWrap').hidden = false; renderList(); });
+  $('btnHistSave').addEventListener('click', saveEdits);
+  $('btnHistShare').addEventListener('click', async () => { const it = editing && await getItem(editing.id); if (it) hooks.share([it]); });
+  $('btnHistDelete').addEventListener('click', async () => {
+    if (!editing) return;
+    await deleteItem(editing.id); editing = null;
+    $('histEditor').hidden = true; $('histListWrap').hidden = false; renderList();
+  });
+}
+
+export async function refreshHistory() {
+  if (!$('viewHistory').hidden) await renderList();
+}
+
+const fmtDay = ms => new Date(ms).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const fmtTime = ms => new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+
+async function renderList() {
+  const q = $('histSearch').value.replace(/\s/g, '');
+  const cat = $('histCat').value;
+  const items = (await allItems())
+    .filter(it => (!cat || it.cat === cat) && (!q || (it.caseNo || '').includes(q) || it.name.replace(/\s/g, '').includes(q)))
+    .sort((a, b) => b.date - a.date);
+  const list = $('histList'); list.innerHTML = '';
+  $('histEmpty').hidden = items.length > 0;
+  let day = '';
+  for (const it of items) {
+    const d = fmtDay(it.date);
+    if (d !== day) { day = d; const h = document.createElement('h3'); h.textContent = d; list.append(h); }
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'hist-item';
+    const t = document.createElement('span'); t.className = 'hist-name'; t.textContent = it.name.replace(/\.pdf$/, '');
+    const m = document.createElement('span'); m.className = 'note'; m.textContent = `${CAT_LABEL[it.cat] || ''} · ${fmtTime(it.date)}`;
+    b.append(t, m);
+    b.addEventListener('click', () => openEditor(it.id));
+    list.append(b);
+  }
+}
+
+function field(label, key, value, multiline) {
+  const l = document.createElement('label'); l.textContent = label;
+  const i = document.createElement(multiline ? 'textarea' : 'input');
+  i.value = value || ''; i.dataset.key = key; i.autocomplete = 'off';
+  if (multiline) i.rows = 3;
+  l.append(i); return l;
+}
+
+async function openEditor(id) {
+  const it = await getItem(id); if (!it) return;
+  editing = it;
+  $('histListWrap').hidden = true; $('histEditor').hidden = false;
+  $('histTitle').textContent = it.name.replace(/\.pdf$/, '');
+  $('histMsg').textContent = '';
+  const f = $('histFields'); f.innerHTML = '';
+  f.append(field('מספר תיק', 'caseNo', it.caseNo));
+  if (it.cat === 'form') {
+    f.append(field('שם', 'name', it.edit.name), field('מספר זהות', 'id', it.edit.id));
+  } else {
+    f.append(field('סוג התיק בכותרת', 'prefix', it.edit.prefix), field('שורת התשלום', 'sentence', it.edit.sentence, true));
+  }
+  await hooks.preview(it.bytes, $('histPreview'), it.cat === 'demand' ? 2 : 1);
+}
+
+async function saveEdits() {
+  if (!editing) return;
+  const edits = {};
+  for (const i of $('histFields').querySelectorAll('[data-key]')) edits[i.dataset.key] = i.value.trim();
+  $('histMsg').textContent = 'שומר…';
+  try {
+    const upd = await hooks.regenerate(editing, edits);
+    const item = { ...editing, ...upd, date: Date.now() }; // replaces the old file
+    await saveItem(item); editing = item;
+    $('histTitle').textContent = item.name.replace(/\.pdf$/, '');
+    await hooks.preview(item.bytes, $('histPreview'), item.cat === 'demand' ? 2 : 1);
+    $('histMsg').textContent = 'נשמר. הקובץ החדש החליף את הקודם.';
+    hooks.share([item]);
+  } catch (e) {
+    console.error(e); $('histMsg').textContent = 'שגיאה: ' + e.message;
+  }
+}

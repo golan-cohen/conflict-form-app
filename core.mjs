@@ -48,6 +48,15 @@ export async function readPages(pdfjs, bytes, opts = {}) {
 
 // ---------- detection ----------
 
+// The form may continue on the next page(s); include pages until the signature label.
+export function findFormPages(pages, formPage) {
+  if (!formPage) return [];
+  const has = pg => /חתימת\s*המצהיר/.test(pg.text.replace(/\s+/g, ' '));
+  const out = [formPage];
+  for (let i = formPage.index + 1; !has(out[out.length - 1]) && i < pages.length && out.length < 3; i++) out.push(pages[i]);
+  return has(out[out.length - 1]) ? out : [formPage];
+}
+
 export function findFormPage(pages) {
   let best = null, bestScore = 0;
   for (const pg of pages) {
@@ -178,40 +187,60 @@ export function computeTargets(formPage, { name, id, judge }, measure = s => s.l
       if (/^(חתימת|המצהיר)$/.test(tok.str)) { x0 = Math.min(x0, tok.x); x1 = Math.max(x1, tok.x + tok.w); }
     }
     sig = { cx: (x0 + x1) / 2, yBottom: lSig.y - lSig.toks[0].size * 0.4, size: lSig.toks[0].size };
+    // a short signature line ("_____") just above the label, over it: sign on it
+    const under = L.flatMap(l => l.toks)
+      .filter(t => /^_{5,}$/.test(t.str) && t.w > 35 && t.w < 170 && t.y > lSig.y && t.y - lSig.y < 40 && t.x < x1 && t.x + t.w > x0)
+      .sort((a, b) => (a.y - lSig.y) - (b.y - lSig.y))[0];
+    if (under) sig = { cx: under.x + under.w / 2, yBottom: under.y - under.size * 0.3, size: lSig.toks[0].size };
   }
   return { old, circles, fields, sig };
 }
 
 // ---------- drawing ----------
 
-export async function buildOutput({ PDFLib, fontkit }, bytes, formPageIndex, targets, fontBytes, sigPng, sigWidth) {
+// pageIdx: number or array of page indexes; targets: one targets object or an array (same order)
+export async function buildOutput({ PDFLib, fontkit }, bytes, pageIdx, targetsIn, fontBytes, sigPng, sigWidth) {
   const { PDFDocument, rgb } = PDFLib;
+  const idxs = Array.isArray(pageIdx) ? pageIdx : [pageIdx];
+  const all = Array.isArray(targetsIn) ? targetsIn : [targetsIn];
   const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const out = await PDFDocument.create();
   out.registerFontkit(fontkit);
-  const [page] = await out.copyPages(src, [formPageIndex]);
-  out.addPage(page);
+  const copied = await out.copyPages(src, idxs);
   const font = await out.embedFont(fontBytes, { subset: true });
   const color = rgb(...BLUE);
-
-  for (const f of targets.fields) {
-    if (!f.text) continue;
-    const txt = f.text; // fontkit lays out RTL runs itself
-    const w = font.widthOfTextAtSize(txt, f.size);
-    const x = f.xCenter !== undefined ? f.xCenter - w / 2 : f.xRight - w;
-    page.drawText(txt, { x, y: f.y, size: f.size, font, color });
-  }
-  for (const c of targets.circles) {
-    const cx = (c.x0 + c.x1) / 2, cy = c.y + c.size * 0.33;
-    page.drawEllipse({ x: cx, y: cy, xScale: (c.x1 - c.x0) / 2 + c.size * 0.35, yScale: c.size * 0.72,
-      borderColor: color, borderWidth: Math.max(0.8, c.size * 0.07), opacity: 0 , borderOpacity: 1 });
-  }
-  if (targets.sig && sigPng) {
-    const img = await out.embedPng(sigPng);
-    const w = sigWidth || Math.max(95, targets.sig.size * 9);
-    const h = w * img.height / img.width;
-    page.drawImage(img, { x: targets.sig.cx - w / 2, y: targets.sig.yBottom, width: w, height: h });
-  }
+  const img = sigPng ? await out.embedPng(sigPng) : null;
+  copied.forEach((page, k) => {
+    out.addPage(page);
+    const targets = all[k];
+    if (!targets) return;
+    for (const f of targets.fields) {
+      if (!f.text) continue;
+      const txt = f.text; // fontkit lays out RTL runs itself
+      const w = font.widthOfTextAtSize(txt, f.size);
+      const x = f.xCenter !== undefined ? f.xCenter - w / 2 : f.xRight - w;
+      page.drawText(txt, { x, y: f.y, size: f.size, font, color });
+    }
+    for (const c of targets.circles) {
+      const cx = (c.x0 + c.x1) / 2, cy = c.y + c.size * 0.33;
+      page.drawEllipse({ x: cx, y: cy, xScale: (c.x1 - c.x0) / 2 + c.size * 0.35, yScale: c.size * 0.72,
+        borderColor: color, borderWidth: Math.max(0.8, c.size * 0.07), opacity: 0, borderOpacity: 1 });
+    }
+    if (targets.sig && img) {
+      const w = sigWidth || Math.max(95, targets.sig.size * 9);
+      const h = w * img.height / img.width;
+      page.drawImage(img, { x: targets.sig.cx - w / 2, y: targets.sig.yBottom, width: w, height: h });
+    }
+  });
   out.setTitle('טופס ניגוד עניינים');
+  return out.save();
+}
+
+// Copy some pages into a new, unfilled PDF (kept in history so a form can be re-filled later).
+export async function extractPages({ PDFLib }, bytes, idxs) {
+  const { PDFDocument } = PDFLib;
+  const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const out = await PDFDocument.create();
+  for (const p of await out.copyPages(src, idxs)) out.addPage(p);
   return out.save();
 }
