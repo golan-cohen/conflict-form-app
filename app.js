@@ -348,14 +348,25 @@ async function regenerate(item, e) {
   return { bytes, caseNo: item.caseNo, name: item.name, edit: { ...st, sentence } };
 }
 
-async function drawPreview(bytes, canvas, pageNo = 1) {
+// pageNo 0 = all pages (up to 3) stacked on one canvas, so a form that runs onto a second page shows whole
+async function drawPreview(bytes, canvas, pageNo = 0) {
   const doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false, ...PDF_OPTS }).promise;
-  const page = await doc.getPage(Math.min(pageNo, doc.numPages));
+  const nums = pageNo ? [Math.min(pageNo, doc.numPages)] : Array.from({ length: Math.min(doc.numPages, 3) }, (_, i) => i + 1);
+  const pages = await Promise.all(nums.map(n => doc.getPage(n)));
   const cssW = canvas.parentElement.clientWidth || canvas.closest('section')?.clientWidth || document.body.clientWidth - 32;
-  const scale = (cssW * devicePixelRatio * 1.5) / page.getViewport({ scale: 1 }).width; // extra detail for pinch-zoom
-  const vp = page.getViewport({ scale });
-  canvas.width = vp.width; canvas.height = vp.height;
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+  const scale = (cssW * devicePixelRatio * 1.5) / pages[0].getViewport({ scale: 1 }).width; // extra detail for pinch-zoom
+  const vps = pages.map(p => p.getViewport({ scale }));
+  const gap = pages.length > 1 ? Math.round(12 * devicePixelRatio) : 0;
+  canvas.width = Math.max(...vps.map(v => v.width));
+  canvas.height = vps.reduce((h, v) => h + v.height, 0) + gap * (pages.length - 1);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#d6dbe3'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  let y = 0;
+  for (let i = 0; i < pages.length; i++) {
+    const off = document.createElement('canvas'); off.width = vps[i].width; off.height = vps[i].height;
+    await pages[i].render({ canvasContext: off.getContext('2d'), viewport: vps[i] }).promise;
+    ctx.drawImage(off, 0, y); y += vps[i].height + gap;
+  }
 }
 
 let timer;

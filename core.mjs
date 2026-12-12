@@ -58,12 +58,22 @@ export async function readPages(pdfjs, bytes, opts = {}, withFonts = false) {
 // ---------- detection ----------
 
 // The form may continue on the next page(s); include pages until the signature label.
+const flat = pg => pg.text.replace(/\s+/g, '');
+const SIG_LABEL = /חתימתה?(מצהיר|מומחה)|ריהצמה?תמיתח|החמומה?תמיתח/;
+const hasSigLabel = pg => SIG_LABEL.test(flat(pg));
+// a page that carries the rest of the form: more declaration items, the closing sentence or a signature
+const looksLikeFormRest = pg => /יש\/?אין|נתתי\/?לאנתתי|אםהשבתבחיוב|זהשמיוזאתחתימתי|חתימ/.test(flat(pg));
 export function findFormPages(pages, formPage) {
   if (!formPage) return [];
-  const has = pg => /חתימת\s*המצהיר/.test(pg.text.replace(/\s+/g, ' '));
   const out = [formPage];
-  for (let i = formPage.index + 1; !has(out[out.length - 1]) && i < pages.length && out.length < 3; i++) out.push(pages[i]);
-  return has(out[out.length - 1]) ? out : [formPage];
+  for (let i = formPage.index + 1; !hasSigLabel(out[out.length - 1]) && i < pages.length && out.length < 3; i++) {
+    if (!looksLikeFormRest(pages[i])) break;
+    out.push(pages[i]);
+  }
+  // the declaration header may sit on the page before the one that scored best
+  const prev = pages[formPage.index - 1];
+  if (prev && !/הצהרתמומחה/.test(flat(formPage)) && /הצהרתמומחה/.test(flat(prev))) out.unshift(prev);
+  return out;
 }
 
 export function findFormPage(pages) {
@@ -187,7 +197,7 @@ export function computeTargets(formPage, { name, id, judge }, measure = s => s.l
 
   // ---- signature above "חתימת המצהיר"
   let sig = null;
-  const lSig = L.find(l => /חתימת/.test(lineText(l)) && /המצהיר/.test(lineText(l)));
+  const lSig = L.find(l => /חתימת/.test(lineText(l)) && /המצהיר/.test(lineText(l))) || L.find(l => /חתימת\s*ה?מומחה/.test(lineText(l)));
   if (lSig) {
     let x0 = Infinity, x1 = -Infinity;
     for (const tok of lSig.toks) {

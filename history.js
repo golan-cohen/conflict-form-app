@@ -92,7 +92,7 @@ function livePreview() {
     if (!editing) return;
     try {
       const upd = await hooks.regenerate(editing, edits);
-      await hooks.preview(upd.bytes, $('histPreview'), editing.cat === 'demand' ? 2 : 1);
+      await hooks.preview(upd.bytes, $('histPreview'), editing.cat === 'demand' ? 2 : 0);
       $('histMsg').textContent = 'יש שינויים שלא נשמרו.';
     } catch (e) { $('histMsg').textContent = 'שגיאה: ' + e.message; }
   }, 300);
@@ -118,7 +118,7 @@ async function openEditor(id) {
     demandEditor({ container: f, state, ...hooks.demandOpts(), onChange: st => { edits = { ...st }; livePreview(); } });
   }
   hooks.zoom($('histPreview'));
-  await hooks.preview(it.bytes, $('histPreview'), it.cat === 'demand' ? 2 : 1);
+  await hooks.preview(it.bytes, $('histPreview'), it.cat === 'demand' ? 2 : 0);
 }
 
 async function saveEdits() {
@@ -129,7 +129,7 @@ async function saveEdits() {
     const item = { ...editing, ...upd, date: Date.now() }; // replaces the old file
     await saveItem(item); editing = item;
     $('histTitle').textContent = item.name.replace(/\.pdf$/, '');
-    await hooks.preview(item.bytes, $('histPreview'), item.cat === 'demand' ? 2 : 1);
+    await hooks.preview(item.bytes, $('histPreview'), item.cat === 'demand' ? 2 : 0);
     $('histMsg').textContent = 'נשמר. הקובץ החדש החליף את הקודם.';
     hooks.share([item]);
   } catch (e) {
