@@ -170,6 +170,26 @@ async function fontFor({ PDFLib, fontkit }, doc, line, text, fonts, cache) {
   return (cache[key] = await doc.embedFont(fb, { subset: true }));
 }
 
+// Lay out a logical (RTL) string with the template's fonts, mixing fonts per character when the
+// template's subsets are split; characters no template font has use the bundled fallback font.
+async function mixedText(PDFLib, page, pf, base, text, size, getFallback) {
+  const segs = TF.segments(pf, base, TF.visualOrder(text));
+  let fb = null;
+  for (const s of segs) {
+    if (s.f) s.w = TF.textWidth(s.f, s.text, size);
+    else { fb = fb || await getFallback(); s.w = [...s.text].reduce((w, c) => w + fb.widthOfTextAtSize(c, size), 0); }
+  }
+  const w = segs.reduce((a, s) => a + s.w, 0);
+  const draw = (x, y, color) => {
+    for (const s of segs) {
+      if (s.f) TF.drawWithFont(PDFLib, page, s.f, s.text, x, y, size, color);
+      else { let cx = x; for (const c of s.text) { page.drawText(c, { x: cx, y, size, font: fb, color: PDFLib.rgb(...color) }); cx += fb.widthOfTextAtSize(c, size); } }
+      x += s.w;
+    }
+  };
+  return { w, draw };
+}
+
 // One letter: template with the heading "<prefix> <caseNo>" and the payment sentence replaced.
 export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { caseNo, prefix, sentence }, fonts) {
   const { PDFDocument, rgb } = PDFLib;
@@ -186,10 +206,8 @@ export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { cas
     const pf = TF.pageFonts(PDFLib, doc, spots.heading.page), base = lineFontBase(spots.heading.line);
     // each piece: the template's own font if it can spell it, else a bundled bold font
     const piece = async text => {
-      const f = TF.pickFont(pf, base, text);
-      if (f) return { w: TF.textWidth(f, text, size), draw: (x, c) => TF.drawWithFont(PDFLib, page, f, TF.visualOrder(text), x, b.y, size, c) };
-      const font = await fontFor({ PDFLib, fontkit }, doc, { ...spots.heading.line, bold: true }, text, fonts, cache);
-      return { w: font.widthOfTextAtSize(text, size), draw: (x, c) => page.drawText(text, { x, y: b.y, size, font, color: rgb(...c) }) };
+      const m = await mixedText(PDFLib, page, pf, base, text, size, () => fontFor({ PDFLib, fontkit }, doc, { ...spots.heading.line, bold: true }, text, fonts, cache));
+      return { w: m.w, draw: (x, c) => m.draw(x, b.y, c) };
     };
     const P = await piece(prefix), N = await piece(caseNo);
     const wP = P.w, wN = N.w;
@@ -204,9 +222,8 @@ export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { cas
     const b = bbox(spots.payLine.line);
     page.drawRectangle({ x: Math.min(b.x0, b.x1 - 400) - 2, y: b.y - b.size * 0.35, width: Math.max(b.x1 - b.x0, 400) + 4, height: b.size * 1.3, color: white });
     const pf = TF.pageFonts(PDFLib, doc, spots.payLine.page);
-    const f = TF.pickFont(pf, lineFontBase(spots.payLine.line), sentence);
-    if (f) TF.drawWithFont(PDFLib, page, f, TF.visualOrder(sentence), b.x1 - TF.textWidth(f, sentence, b.size), b.y, b.size, [0, 0, 0]);
-    else drawRtl(page, sentence, b.x1, b.y, b.size, await fontFor({ PDFLib, fontkit }, doc, spots.payLine.line, sentence, fonts, cache), rgb(0, 0, 0));
+    const m = await mixedText(PDFLib, page, pf, lineFontBase(spots.payLine.line), sentence, b.size, () => fontFor({ PDFLib, fontkit }, doc, spots.payLine.line, sentence, fonts, cache));
+    m.draw(b.x1 - m.w, b.y, [0, 0, 0]);
   }
   return doc.save();
 }

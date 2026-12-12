@@ -99,3 +99,18 @@ export function drawWithFont(PDFLib, page, f, visualText, x, y, size, color) {
     pushGraphicsState(), beginText(), setFillingRgbColor(...color), setFontAndSize(key, size),
     moveText(x, y), showText(PDFHexString.of(hex)), endText(), popGraphicsState());
 }
+
+// Split visual text into runs, each drawn with a template font that has those glyphs: the line's own font
+// first, then any font of the same family. Characters no template font has get f = null (caller's fallback).
+export function segments(fonts, base, visualText) {
+  const own = fonts.filter(f => f.base === base);
+  const fam = fonts.filter(f => f.base !== base && family(f.base) === family(base));
+  const cands = [...own, ...fam];
+  const out = [];
+  for (const c of visualText) {
+    const prev = out[out.length - 1];
+    const f = (prev && prev.f && prev.f.map.has(c)) ? prev.f : (cands.find(x => x.map.has(c)) || null);
+    if (prev && prev.f === f) prev.text += c; else out.push({ f, text: c });
+  }
+  return out;
+}
