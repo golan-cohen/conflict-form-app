@@ -100,7 +100,7 @@ export function findTemplateSpots(tplPages) {
   return { heading, payLine };
 }
 
-const bbox = l => {
+export const bbox = l => {
   const x0 = Math.min(...l.toks.map(t => t.x)), x1 = Math.max(...l.toks.map(t => t.x + t.w));
   const size = Math.max(...l.toks.map(t => t.size));
   return { x0, x1, y: l.y, size };
@@ -135,7 +135,7 @@ export const demandFileName = (party, caseNo) => `דרישת תשלום ${FILE_P
 
 // Fonts embedded in PDFs are often stripped of the 'post' and 'OS/2' tables; pdf-lib needs a few values from them.
 const patchedFontkits = new WeakMap();
-function patchFontkit(fontkit) {
+export function patchFontkit(fontkit) {
   if (patchedFontkits.has(fontkit)) return patchedFontkits.get(fontkit);
   const pk = {
     create(buf, name) {
@@ -154,13 +154,13 @@ function patchFontkit(fontkit) {
 }
 
 // ---- fonts: reuse the template's own embedded font for each replaced line, so new words match it
-function lineFontBase(line) {
+export function lineFontBase(line) {
   const count = {};
   for (const t of line.toks) if (t.fontBase) count[t.fontBase] = (count[t.fontBase] || 0) + t.str.length;
   return Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
 }
 // Fallback when the template's own fonts can't spell the text: a bundled font close to the template's.
-async function fontFor({ PDFLib, fontkit }, doc, line, text, fonts, cache) {
+export async function fontFor({ PDFLib, fontkit }, doc, line, text, fonts, cache) {
   const base = lineFontBase(line);
   const key = base + '|' + text;
   if (cache[key]) return cache[key];
@@ -172,7 +172,7 @@ async function fontFor({ PDFLib, fontkit }, doc, line, text, fonts, cache) {
 
 // Lay out a logical (RTL) string with the template's fonts, mixing fonts per character when the
 // template's subsets are split; characters no template font has use the bundled fallback font.
-async function mixedText(PDFLib, page, pf, base, text, size, getFallback) {
+export async function mixedText(PDFLib, page, pf, base, text, size, getFallback) {
   const segs = TF.segments(pf, base, TF.visualOrder(text));
   let fb = null;
   for (const s of segs) {

@@ -7,8 +7,10 @@ import * as hist from './history.js';
 import * as casesView from './casesView.js';
 import { parseCase } from './cases.mjs';
 import * as notice from './notice.mjs';
+import * as NP from './noticePdf.mjs';
 import { demandEditor, sentenceOf } from './demandEditor.js';
 import { enableZoom } from './zoom.js';
+import * as nav from './nav.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 
@@ -46,7 +48,7 @@ async function toTransparentPng(blob) {
 }
 
 // ---------- state ----------
-const EMPTY = () => ({ name: '', id: '', sig: null, sigScale: 100, tpl: null, tplName: '', noticeTpl: null, noticeTplName: '', fee: 8000, vat: 18, txHigh: false, customShares: [] });
+const EMPTY = () => ({ name: '', id: '', sig: null, sigScale: 100, tpl: null, tplName: '', noticeTpl: null, noticeTplName: '', noticeColor: null, fee: 8000, vat: 18, txHigh: false, customShares: [] });
 let settings = EMPTY();
 let current = null;   // { bytes, pages, formPage }
 let formOut = null;   // { name, bytes }
@@ -84,11 +86,41 @@ $('setNotice').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   const bytes = new Uint8Array(await f.arrayBuffer());
   try {
-    const t = notice.readNoticeTemplate(bytes);
-    if (!t.ok) { $('noticeInfo').textContent = 'לא זיהיתי בקובץ הזה את "לכבוד" ואת שורת "הנדון".'; return; }
-    pendingNotice = { bytes, name: f.name }; $('noticeInfo').textContent = `תבנית חדשה: ${f.name} (תישמר בלחיצה על שמירה)`;
-  } catch (err) { $('noticeInfo').textContent = 'לא הצלחתי לקרוא את הקובץ. צריך קובץ Word (docx).'; }
+    if (isPdf(bytes)) {
+      const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS, true);
+      const spots = NP.findNoticeSpots(pages);
+      if (!spots.ok) { $('noticeInfo').textContent = 'לא זיהיתי בקובץ הזה את "לכבוד" ואת שורת "הנדון".'; return; }
+      pendingNotice = { bytes, name: f.name, color: await headingColor(bytes, spots) };
+    } else {
+      if (!notice.readNoticeTemplate(bytes).ok) { $('noticeInfo').textContent = 'לא זיהיתי בקובץ הזה את "לכבוד" ואת שורת "הנדון".'; return; }
+      pendingNotice = { bytes, name: f.name, color: null };
+    }
+    $('noticeInfo').textContent = `תבנית חדשה: ${f.name} (תישמר בלחיצה על שמירה)`;
+  } catch (err) { console.error(err); $('noticeInfo').textContent = 'לא הצלחתי לקרוא את הקובץ. צריך PDF של ההודעה.'; }
 });
+const isPdf = b => b && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46; // %PDF
+// The heading's colour as printed in the template: render that page and take the coloured pixels under the heading.
+async function headingColor(bytes, spots) {
+  try {
+    const h = spots.heading[0], doc = await pdfjs.getDocument({ data: bytes.slice(0), isEvalSupported: false, ...PDF_OPTS }).promise;
+    const page = await doc.getPage(h.page + 1), vp = page.getViewport({ scale: 2 });
+    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const xs = spots.heading.flatMap(x => x.line.toks.flatMap(t => [t.x, t.x + t.w])), ys = spots.heading.map(x => x.line.y);
+    const size = h.line.toks[0].size;
+    const [x0, y0] = vp.convertToViewportPoint(Math.min(...xs), Math.max(...ys) + size), [x1, y1] = vp.convertToViewportPoint(Math.max(...xs), Math.min(...ys) - size * 0.2);
+    const img = ctx.getImageData(Math.floor(x0), Math.floor(y0), Math.ceil(x1 - x0), Math.ceil(y1 - y0)).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const R = img[i], G = img[i + 1], B = img[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+      if (mx - mn > 60 && mx < 250) { r += R; g += G; b += B; n++; } // saturated ink only
+    }
+    if (n < 30) return null;
+    // the darkest-looking average of the coloured ink, a little deepened for anti-aliasing
+    return [r / n / 255, g / n / 255, b / n / 255].map(v => Math.max(0, Math.min(1, v * 0.97)));
+  } catch (e) { console.error(e); return null; }
+}
 $('setSig').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   pendingSig = await toTransparentPng(f); showSigPreview(pendingSig);
@@ -110,21 +142,21 @@ $('btnSave').addEventListener('click', async () => {
   settings.fee = Number($('setFee').value) || 8000; settings.vat = Number($('setVat').value) || 18;
   if (pendingSig) settings.sig = pendingSig;
   if (pendingTpl) { settings.tpl = pendingTpl.bytes; settings.tplName = pendingTpl.name; tplCache = null; }
-  if (pendingNotice) { settings.noticeTpl = pendingNotice.bytes; settings.noticeTplName = pendingNotice.name; }
+  if (pendingNotice) { settings.noticeTpl = pendingNotice.bytes; settings.noticeTplName = pendingNotice.name; settings.noticeColor = pendingNotice.color; noticeSpots = null; }
   for (const k of Object.keys(EMPTY())) await kvSet(k, settings[k]);
   pendingSig = null; pendingTpl = null; pendingNotice = null;
   if (!settingsReady()) alertStatus('חסרים פרטים: שם, ת"ז ותמונת חתימה.');
-  showSettings(!settingsReady());
+  if (settingsReady() && history.state?.v === 'settings') nav.back(); else showSettings(!settingsReady());
   if (current) await render();
 });
 $('btnWipe').addEventListener('click', async () => {
   await kvClear(); settings = EMPTY(); tplCache = null;
   showSettings(true);
 });
-$('btnSettings').addEventListener('click', () => showSettings($('viewSettings').hidden));
+$('btnSettings').addEventListener('click', () => $('viewSettings').hidden ? nav.go({ v: 'settings' }) : nav.back());
 // Home shows both actions; while working on a PDF the transcription parts are hidden, and vice versa.
 function setMode(m) { document.body.classList.remove('mode-pdf', 'mode-audio'); if (m) document.body.classList.add('mode-' + m); }
-$('audioPick').addEventListener('change', () => setMode('audio'));
+$('audioPick').addEventListener('change', () => { setMode('audio'); if (history.state?.v !== 'audio') nav.mark({ v: 'audio' }); });
 
 function goHome() {
   if (!settingsReady()) { showSettings(true); return; }
@@ -132,12 +164,24 @@ function goHome() {
   setMode(null); $('result').hidden = true; alertStatus(''); current = null;
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
-$('homeTitle').addEventListener('click', () => { casesView.flushCase(); goHome(); });
-$('btnHistory').addEventListener('click', async () => {
-  const show = $('viewHistory').hidden;
-  $('viewHistory').hidden = !show; $('viewSettings').hidden = true; $('viewMain').hidden = show;
-  if (show) await casesView.showList();
-});
+$('homeTitle').addEventListener('click', () => { casesView.flushCase(); nav.go({ v: 'home' }); });
+$('btnHistory').addEventListener('click', () => $('viewHistory').hidden ? nav.go({ v: 'cases' }) : nav.go({ v: 'home' }));
+
+// one function shows any screen; the phone's back button and the in-app buttons all go through it
+function showCasesView() { $('viewHistory').hidden = false; $('viewSettings').hidden = true; $('viewMain').hidden = true; }
+async function showScreen(st) {
+  await casesView.flushCase();
+  switch (st.v) {
+    case 'settings': showSettings(true); break;
+    case 'cases': showCasesView(); await casesView.showList(); break;
+    case 'case': showCasesView(); await casesView.openCase(st.caseNo); break;
+    case 'file': showCasesView(); $('histListWrap').hidden = true; $('caseView').hidden = true; await hist.openEditor(st.id); break;
+    case 'result': if (current) { $('viewSettings').hidden = true; $('viewHistory').hidden = true; $('viewMain').hidden = false; setMode('pdf'); } else goHome(); break;
+    case 'audio': $('viewSettings').hidden = true; $('viewHistory').hidden = true; $('viewMain').hidden = false; setMode('audio'); break;
+    default: goHome();
+  }
+}
+nav.initNav(showScreen);
 
 // ---------- app version (shown in Settings) ----------
 // The version is the service worker's cache name (coi-vNN), so it changes with every release.
@@ -201,6 +245,7 @@ const safe = s => s.trim().replace(/[\\/:*?"<>|]/g, '-');
 async function handleFile(file) {
   if (!settingsReady()) { showSettings(true); return; }
   setMode('pdf'); $('result').hidden = true; alertStatus('מעבד את הקובץ…');
+  if (history.state?.v !== 'result') nav.mark({ v: 'result' });
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
@@ -217,6 +262,11 @@ async function handleFile(file) {
       await casesView.saveAppointment(caseNo, bytes);
     } catch (e) { console.error(e); }
     current.session = { form: null, notice: null, demand: {} }; // history ids for this file
+    // the same appointment processed again replaces that case's files instead of adding copies
+    for (const it of (await hist.allItems()).filter(x => caseNo && x.caseNo === caseNo).sort((x, y) => x.date - y.date)) {
+      if (it.cat === 'form' || it.cat === 'notice') current.session[it.cat] = it.id;
+      if (it.cat === 'demand' && it.edit?.party) current.session.demand[it.edit.party] = it.id;
+    }
     current.demandState = {}; current.demandMode = null;
     const split = pay.detectFeeSplit(pages);
     $('splitMode').value = split.mode;
@@ -277,7 +327,7 @@ async function render() {
     formOut = { name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, bytes: out, edit: { base: current.formBase, ...who } };
   }
   $('formSection').hidden = !formOut;
-  renderNotice(caseNo);
+  await renderNotice(caseNo);
   if (formOut) { enableZoom($('preview')); await drawPreview(formOut.bytes, $('preview')); }
   // payment demands
   demandsOut = [];
@@ -349,7 +399,7 @@ async function saveSession(caseNo) {
   }
   if (noticeOut) {
     ses.notice ??= hist.newId();
-    await hist.saveItem({ id: ses.notice, cat: 'notice', caseNo, name: noticeOut.name, date: now, bytes: noticeOut.bytes, edit: noticeOut.edit });
+    await hist.saveItem({ id: ses.notice, cat: 'notice', caseNo, name: noticeOut.name, date: now, bytes: noticeOut.bytes, edit: noticeOut.edit, page: noticeSpots && isPdf(settings.noticeTpl) ? noticeSpots.heading[0].page + 1 : 0 });
   }
   const keep = new Set();
   for (const d of demandsOut) {
@@ -375,7 +425,7 @@ async function regenerate(item, e) {
   if (item.cat === 'notice') {
     if (!settings.noticeTpl) throw new Error('חסרה תבנית ההודעה בהגדרות');
     const f = { ...item.edit, ...e, caseNo: item.caseNo };
-    return { bytes: notice.buildNotice(settings.noticeTpl, f), caseNo: item.caseNo, name: item.name, edit: f };
+    return { bytes: await makeNotice(f), caseNo: item.caseNo, name: noticeName(item.caseNo), edit: f, page: isPdf(settings.noticeTpl) ? noticeSpots.heading[0].page + 1 : 0 };
   }
   if (!settings.tpl) throw new Error('חסרה תבנית דרישת תשלום בהגדרות');
   const spots = await ensureTemplate();
@@ -415,22 +465,36 @@ const mimeOf = name => /\.docx$/i.test(name) ? 'application/vnd.openxmlformats-o
 
 // Expert's notice (Word): fields from the appointment letter, editable, with a text preview of the lines that change.
 let noticeTimer = null;
-function renderNotice(caseNo) {
+let noticeSpots = null;
+async function ensureNoticeSpots() {
+  if (!noticeSpots) { const { pages } = await core.readPages(pdfjs, settings.noticeTpl, PDF_OPTS, true); noticeSpots = NP.withMargins(NP.findNoticeSpots(pages), pages); }
+  return noticeSpots;
+}
+const noticeName = caseNo => notice.noticeFileName(settings.noticeTplName.replace(/\.pdf$/i, '.docx'), caseNo).replace(/\.docx$/, isPdf(settings.noticeTpl) ? '.pdf' : '.docx');
+async function makeNotice(f) {
+  if (!isPdf(settings.noticeTpl)) return notice.buildNotice(settings.noticeTpl, f);
+  await loadFonts();
+  return NP.buildNoticePdf({ PDFLib, fontkit }, settings.noticeTpl, await ensureNoticeSpots(), f, serif, settings.noticeColor || NP.NOTICE_BLUE);
+}
+async function renderNotice(caseNo) {
   noticeOut = null;
   const sec = $('noticeSection');
   if (!settings.noticeTpl) {
     sec.hidden = false; $('noticeBody').hidden = true;
-    $('noticeNote').textContent = 'כדי להפיק את ההודעה מטעם המומחית, יש להעלות בהגדרות את קובץ ה-Word שלה (פעם אחת).';
+    $('noticeNote').textContent = 'כדי להפיק את ההודעה מטעם המומחית, יש להעלות בהגדרות קובץ PDF של ההודעה (פעם אחת).';
     return;
   }
   if (!caseNo) { sec.hidden = true; return; }
   sec.hidden = false; $('noticeBody').hidden = false; $('noticeNote').textContent = '';
-  const tpl = notice.readNoticeTemplate(settings.noticeTpl);
+  const pdf = isPdf(settings.noticeTpl);
+  const tpl = pdf ? (await ensureNoticeSpots()).tpl : notice.readNoticeTemplate(settings.noticeTpl);
   const f = current.notice ||= notice.noticeFields({ ...current.parsed, caseNo }, current.caseType, tpl);
   f.caseNo = caseNo;
-  const build = () => {
-    noticeOut = { name: notice.noticeFileName(settings.noticeTplName, caseNo), bytes: notice.buildNotice(settings.noticeTpl, f), edit: { ...f } };
-    showNoticePreview($('noticePreview'), f);
+  $('noticePreview').hidden = pdf;
+  const canvas = $('noticeCanvas'); enableZoom(canvas).hidden = !pdf;
+  const build = async () => {
+    noticeOut = { name: noticeName(caseNo), bytes: await makeNotice(f), edit: { ...f } };
+    if (pdf) await drawPreview(noticeOut.bytes, canvas, noticeSpots.heading[0].page + 1); else showNoticePreview($('noticePreview'), f);
   };
   const box = $('noticeFields'); box.innerHTML = '';
   for (const [k, label] of [['court', 'בית משפט'], ['judge', 'שופט/ת (כפי שיופיע בכותרת)'], ['judgeShort', "בגוף המכתב: \"לידיעת כב' ...\""]]) {
@@ -438,11 +502,11 @@ function renderNotice(caseNo) {
     i.addEventListener('input', () => {
       f[k] = i.value.trim();
       if (k === 'judge') { f.judgeShort = notice.judgeTitle(f.judge); box.querySelectorAll('input')[2].value = f.judgeShort; }
-      clearTimeout(noticeTimer); noticeTimer = setTimeout(async () => { build(); await saveSession(caseNo); }, 250);
+      clearTimeout(noticeTimer); noticeTimer = setTimeout(async () => { await build(); await saveSession(caseNo); }, 300);
     });
     const l = document.createElement('label'); l.append(label, i); box.append(l);
   }
-  build();
+  await build();
 }
 function showNoticePreview(el, f) {
   el.innerHTML = '';
@@ -503,9 +567,9 @@ casesView.initCases({
     return { parsed: parseCase(pages, no), parties: pay.parseParties(pages) };
   },
 });
-$('btnCaseBack').addEventListener('click', async () => { await casesView.flushCase(); await casesView.showList(); });
+$('btnCaseBack').addEventListener('click', () => nav.back());
 hist.initHistory({
-  regenerate, share: shareFiles, preview: drawPreview, zoom: enableZoom, back: casesView.backToCase,
+  regenerate, share: shareFiles, preview: drawPreview, zoom: enableZoom, back: () => nav.back(),
   noticePreview: showNoticePreview, judgeTitle: notice.judgeTitle,
   demandOpts: () => ({
     total: settings.fee * (1 + settings.vat / 100),

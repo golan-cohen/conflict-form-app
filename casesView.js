@@ -2,6 +2,7 @@
 // Details are read from the appointment letter when a PDF is processed; Nicole updates the tracking herself.
 import { DEADLINE_FROM, dueDate } from './cases.mjs';
 import * as hist from './history.js';
+import * as nav from './nav.js';
 
 const DB = 'coi-cases', STORE = 'cases';
 const $ = id => document.getElementById(id);
@@ -168,7 +169,7 @@ async function renderList() {
           whoTag('שכ"ט', c.paid, c.payers),
           el('span', { textContent: c.exam?.date ? `בדיקה ${ltr(fmt(c.exam.date))}${c.exam.time ? ' ' + c.exam.time : ''}` : 'בדיקה: טרם נקבעה' }),
           el('span', { textContent: `חוו"ד: ${OPINION[c.opinion] || OPINION.none}` })));
-      b.addEventListener('click', () => openCase(c.caseNo));
+      b.addEventListener('click', () => nav.go({ v: 'case', caseNo: c.caseNo }));
       list.append(b);
     }
   } finally { rendering = false; }
@@ -283,7 +284,7 @@ export async function openCase(caseNo) {
     const b = el('button', { type: 'button', className: 'hist-item' },
       el('span', { className: 'hist-name', textContent: hist.itemLabel(it) }),
       el('span', { className: 'note', textContent: `${hist.fmtDate(it.date)} · ${hist.fmtTime(it.date)}` }));
-    b.addEventListener('click', () => { $('caseView').hidden = true; hist.openEditor(it.id); });
+    b.addEventListener('click', () => nav.go({ v: 'file', id: it.id }));
     fl.append(b);
   }
   v.append(fl);
@@ -291,7 +292,7 @@ export async function openCase(caseNo) {
   del.addEventListener('click', async () => {
     if (!confirm('למחוק את התיק מהרשימה? הקבצים שלו יימחקו גם הם.')) return;
     for (const it of files) await hist.deleteItem(it.id);
-    await delCase(c.caseNo); await showList();
+    await delCase(c.caseNo); current = null; nav.back();
   });
   v.append(del);
   window.scrollTo({ top: 0 });

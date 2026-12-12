@@ -69,7 +69,7 @@ function livePreview() {
     if (!editing) return;
     try {
       const upd = await hooks.regenerate(editing, edits);
-      await hooks.preview(upd.bytes, $('histPreview'), editing.cat === 'demand' ? 2 : 0);
+      await hooks.preview(upd.bytes, $('histPreview'), editing.cat === 'demand' ? 2 : (editing.page || 0));
       $('histMsg').textContent = 'יש שינויים שלא נשמרו.';
     } catch (e) { $('histMsg').textContent = 'שגיאה: ' + e.message; }
   }, 300);
@@ -84,9 +84,9 @@ export async function openEditor(id) {
   $('histMsg').textContent = '';
   const f = $('histFields'); f.innerHTML = '';
   $('btnHistSave').hidden = it.cat === 'appt';
-  const isNotice = it.cat === 'notice';
-  $('histNotice').hidden = !isNotice;
-  hooks.zoom($('histPreview')).hidden = isNotice;
+  const isNotice = it.cat === 'notice', wordNotice = isNotice && /\.docx$/i.test(it.name);
+  $('histNotice').hidden = !wordNotice;
+  hooks.zoom($('histPreview')).hidden = wordNotice;
   if (it.cat === 'appt') {
     // the original appointment letter: view and share only
   } else if (isNotice) {
@@ -95,10 +95,9 @@ export async function openEditor(id) {
     for (const i of f.querySelectorAll('[data-key]')) i.addEventListener('input', () => {
       edits[i.dataset.key] = i.value.trim();
       if (i.dataset.key === 'judge') { edits.judgeShort = hooks.judgeTitle(edits.judge); f.querySelector('[data-key=judgeShort]').value = edits.judgeShort; }
-      hooks.noticePreview($('histNotice'), { ...it.edit, ...edits }); $('histMsg').textContent = 'יש שינויים שלא נשמרו.';
+      if (wordNotice) { hooks.noticePreview($('histNotice'), { ...it.edit, ...edits }); $('histMsg').textContent = 'יש שינויים שלא נשמרו.'; } else livePreview();
     });
-    hooks.noticePreview($('histNotice'), it.edit);
-    return;
+    if (wordNotice) { hooks.noticePreview($('histNotice'), it.edit); return; }
   } else if (it.cat === 'form') {
     f.append(field('מספר תיק', 'caseNo', it.caseNo), field('שם', 'name', it.edit.name), field('מספר זהות', 'id', it.edit.id));
     for (const i of f.querySelectorAll('[data-key]')) {
@@ -112,7 +111,7 @@ export async function openEditor(id) {
     demandEditor({ container: f, state, ...hooks.demandOpts(), onChange: st => { edits = { ...st }; livePreview(); } });
   }
   hooks.zoom($('histPreview'));
-  await hooks.preview(it.bytes, $('histPreview'), it.cat === 'demand' ? 2 : 0);
+  await hooks.preview(it.bytes, $('histPreview'), it.cat === 'demand' ? 2 : (it.page || 0));
 }
 
 async function saveEdits() {
@@ -123,7 +122,7 @@ async function saveEdits() {
     const item = { ...editing, ...upd, date: Date.now() }; // replaces the old file
     await saveItem(item); editing = item;
     $('histTitle').textContent = itemLabel(item); $('histSub').textContent = 'תיק \u2066' + (item.caseNo || '') + '\u2069';
-    if (item.cat === 'notice') hooks.noticePreview($('histNotice'), item.edit); else await hooks.preview(item.bytes, $('histPreview'), item.cat === 'demand' ? 2 : 0);
+    if (/\.docx$/i.test(item.name)) hooks.noticePreview($('histNotice'), item.edit); else await hooks.preview(item.bytes, $('histPreview'), item.cat === 'demand' ? 2 : (item.page || 0));
     $('histMsg').textContent = 'נשמר. הקובץ החדש החליף את הקודם.';
     hooks.share([item]);
   } catch (e) {
