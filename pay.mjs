@@ -182,7 +182,7 @@ export async function mixedText(PDFLib, page, pf, base, text, size, getFallback)
   const w = segs.reduce((a, s) => a + s.w, 0);
   const draw = (x, y, color) => {
     for (const s of segs) {
-      if (s.f) TF.drawWithFont(PDFLib, page, s.f, s.text, x, y, size, color);
+      if (s.f) TF.drawWithFont(PDFLib, page, s.f, s.text, x, y, size, color, s.bold);
       else { let cx = x; for (const c of s.text) { page.drawText(c, { x: cx, y, size, font: fb, color: PDFLib.rgb(...color) }); cx += fb.widthOfTextAtSize(c, size); } }
       x += s.w;
     }

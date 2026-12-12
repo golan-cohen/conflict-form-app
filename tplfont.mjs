@@ -114,26 +114,33 @@ export function visualOrder(text) {
 }
 
 // Draw `visualText` (already in left-to-right visual order) at x,y.
-export function drawWithFont(PDFLib, page, f, visualText, x, y, size, color) {
-  const { PDFHexString, pushGraphicsState, popGraphicsState, beginText, endText, setFontAndSize, moveText, showText, setFillingRgbColor } = PDFLib;
+export function drawWithFont(PDFLib, page, f, visualText, x, y, size, color, fakeBold = false) {
+  const { PDFHexString, pushGraphicsState, popGraphicsState, beginText, endText, setFontAndSize, moveText, showText, setFillingRgbColor,
+    setStrokingRgbColor, setLineWidth, setTextRenderingMode } = PDFLib;
   const hex = [...visualText].map(c => f.map.get(c)).join('');
   const key = fontKeyOn(PDFLib, page, f);
+  const bold = fakeBold ? [setTextRenderingMode(2), setStrokingRgbColor(...color), setLineWidth(size * 0.04)] : [];
   page.pushOperators(
-    pushGraphicsState(), beginText(), setFillingRgbColor(...color), setFontAndSize(key, size),
+    pushGraphicsState(), beginText(), setFillingRgbColor(...color), ...bold, setFontAndSize(key, size),
     moveText(x, y), showText(PDFHexString.of(hex)), endText(), popGraphicsState());
 }
 
 // Split visual text into runs, each drawn with a template font that has those glyphs: the line's own font
 // first, then any font of the same family. Characters no template font has get f = null (caller's fallback).
 export function segments(fonts, base, visualText) {
+  const isBold = b => /bold|black|heavy|semibold|demi/i.test(b);
+  const fam2 = b => family(b).replace(/[-,]?(Bold|Black|Heavy|SemiBold|Demi|Italic|Oblique|Regular|Roman)/gi, '').replace(/(PS)?MT$/, '').replace(/PS$/, '').toLowerCase();
   const own = fonts.filter(f => f.base === base);
   const fam = fonts.filter(f => f.base !== base && family(f.base) === family(base));
-  const cands = [...own, ...fam];
+  // the same typeface in another weight: a regular font drawn with a thin outline stands in for bold
+  const kin = fonts.filter(f => family(f.base) !== family(base) && fam2(f.base) === fam2(base));
+  const cands = [...own, ...fam, ...kin.filter(f => isBold(f.base) === isBold(base)), ...kin.filter(f => isBold(f.base) !== isBold(base))];
   const out = [];
   for (const c of visualText) {
     const prev = out[out.length - 1];
-    const f = (prev && prev.f && prev.f.map.has(c)) ? prev.f : (cands.find(x => x.map.has(c)) || null);
-    if (prev && prev.f === f) prev.text += c; else out.push({ f, text: c });
+    const f = cands.find(x => x.map.has(c)) || null;
+    const bold = !!f && isBold(base) && !isBold(f.base);
+    if (prev && prev.f === f) prev.text += c; else out.push({ f, text: c, bold });
   }
   return out;
 }
