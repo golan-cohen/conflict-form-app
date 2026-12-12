@@ -166,7 +166,7 @@ export async function fontFor({ PDFLib, fontkit }, doc, line, text, fonts, cache
   if (cache[key]) return cache[key];
   const bold = /bold|black|heavy/i.test(base) || (!base && line.bold);
   const serifLike = !base || /times|david|frank|narkis|serif|georgia|garamond|miriam/i.test(base);
-  const fb = serifLike ? (bold ? fonts.bold : fonts.regular) : (fonts.sans || fonts.regular);
+  const fb = serifLike ? (bold ? fonts.bold : fonts.regular) : ((bold ? fonts.sansBold : fonts.sans) || (bold ? fonts.bold : fonts.regular)); // Arial/Calibri -> Liberation Sans
   return (cache[key] = await doc.embedFont(fb, { subset: true }));
 }
 

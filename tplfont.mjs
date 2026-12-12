@@ -41,17 +41,40 @@ export function pageFonts(PDFLib, doc, pageIndex) {
     const f = doc.context.lookup(ref);
     if (!(f instanceof PDFDict)) continue;
     const subtype = f.get(PDFName.of('Subtype'))?.toString();
-    if (subtype !== '/TrueType' && subtype !== '/Type1') continue; // simple fonts only
     const tu = f.get(PDFName.of('ToUnicode'));
-    const widthsArr = f.lookup(PDFName.of('Widths'));
-    const fc = f.lookup(PDFName.of('FirstChar'));
-    if (!tu || !(widthsArr instanceof PDFArray) || !fc) continue;
+    if (!tu) continue;
     let cmapText;
     try { cmapText = new TextDecoder('latin1').decode(PDFLib.decodePDFRawStream(doc.context.lookup(tu)).decode()); } catch { continue; }
     const { map, codeLen } = parseToUnicode(cmapText);
-    if (codeLen !== 1 || !map.size) continue;
+    if (!map.size) continue;
+    const base = (f.get(PDFName.of('BaseFont'))?.toString() || '').slice(1);
+    if (subtype === '/Type0') {
+      // composite font (Word, Chrome): 2-byte glyph ids (Identity-H), widths in the descendant's /W array
+      const enc = f.get(PDFName.of('Encoding'))?.toString();
+      if (enc !== '/Identity-H' || codeLen !== 2) continue;
+      const desc = f.lookup(PDFName.of('DescendantFonts'), PDFArray)?.lookup(0, PDFDict);
+      if (!desc) continue;
+      const num = o => { const v = o instanceof PDFNumber ? o : doc.context.lookup(o); return v?.asNumber ? v.asNumber() : 0; };
+      const dw = desc.get(PDFName.of('DW')) ? num(desc.get(PDFName.of('DW'))) : 1000;
+      const cw = new Map();
+      const W = desc.lookup(PDFName.of('W'));
+      if (W instanceof PDFArray) {
+        const a = W.asArray();
+        for (let i = 0; i < a.length;) {
+          const c0 = num(a[i]); const nx = doc.context.lookup(a[i + 1]) || a[i + 1];
+          if (nx instanceof PDFArray) { nx.asArray().forEach((w, k) => cw.set(c0 + k, num(w))); i += 2; }
+          else { const c1 = num(a[i + 1]), w = num(a[i + 2]); for (let c = c0; c <= c1; c++) cw.set(c, w); i += 3; }
+        }
+      }
+      out.push({ key, ref, page: pi, base, map, cid: true, cw, dw });
+      continue;
+    }
+    if (subtype !== '/TrueType' && subtype !== '/Type1') continue; // simple fonts
+    const widthsArr = f.lookup(PDFName.of('Widths'));
+    const fc = f.lookup(PDFName.of('FirstChar'));
+    if (!(widthsArr instanceof PDFArray) || !fc || codeLen !== 1) continue;
     const widths = widthsArr.asArray().map(n => (n instanceof PDFNumber ? n.asNumber() : Number(doc.context.lookup(n)?.asNumber?.() ?? 0)));
-    out.push({ key, ref, page: pi, base: (f.get(PDFName.of('BaseFont'))?.toString() || '').slice(1), map, widths, firstChar: fc.asNumber() });
+    out.push({ key, ref, page: pi, base, map, widths, firstChar: fc.asNumber() });
   }
   }
   return out;
@@ -80,7 +103,7 @@ export function pickFont(fonts, base, text) {
   return [...own, ...fam].find(can) || null;
 }
 
-const charWidth = (f, c) => { const code = parseInt(f.map.get(c), 16); return f.widths[code - f.firstChar] || 0; };
+const charWidth = (f, c) => { const code = parseInt(f.map.get(c), 16); return f.cid ? (f.cw.get(code) ?? f.dw) : (f.widths[code - f.firstChar] || 0); };
 export const textWidth = (f, text, size) => [...text].reduce((w, c) => w + charWidth(f, c), 0) * size / 1000;
 
 // Visual (left-to-right) order of a right-to-left sentence; numbers keep their digit order.

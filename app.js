@@ -290,6 +290,8 @@ async function loadFonts() {
   if (!serif) serif = {
     regular: new Uint8Array(await (await fetch('fonts/serif-Regular.ttf')).arrayBuffer()),
     bold: new Uint8Array(await (await fetch('fonts/serif-Bold.ttf')).arrayBuffer()),
+    sans: new Uint8Array(await (await fetch('fonts/sans-Regular.ttf')).arrayBuffer()),
+    sansBold: new Uint8Array(await (await fetch('fonts/sans-Bold.ttf')).arrayBuffer()),
   };
 }
 
