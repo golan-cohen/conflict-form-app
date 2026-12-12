@@ -175,3 +175,9 @@ button:where(:not(.primary, .danger, .icon, .link, .link2, .speed button, .hist-
 .who b { font-weight:700; }
 .who b.yes { color:#1b7f3b; }
 .who b.no { color:#9a9aa8; font-weight:600; }
+/* expert's notice: text preview of the lines that change */
+.notice-preview { background:#fff; border:1px solid #e3e6ee; border-radius:8px; padding:12px 14px; margin-top:12px; font-family:"Times New Roman", "David", serif; font-size:.95rem; line-height:1.5; }
+.notice-preview p { margin:0 0 6px; }
+.notice-preview .np-b { font-weight:700; }
+.notice-preview .np-h { font-weight:700; color:#4F89D1; text-decoration:underline; text-align:center; font-size:1.05rem; margin:10px 0; }
+#noticeFields label { margin:10px 0; }

@@ -56,6 +56,15 @@
       </label>
     </details>
 
+    <details id="grpNotice" class="grp">
+      <summary>הודעה מטעם המומחית</summary>
+      <div class="fld">
+        <span class="lbl">קובץ Word של ההודעה (docx)</span>
+        <label class="filebtn">בחירת קובץ<input id="setNotice" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden></label>
+        <p id="noticeInfo" class="note"></p>
+        <p class="note">האפליקציה מחליפה בקובץ רק את בית המשפט, השופט ומספר התיק. כל השאר נשאר בדיוק כמו בקובץ שלך.</p>
+      </div>
+    </details>
     <details id="grpTx" class="grp">
       <summary>תמלול הודעות קוליות</summary>
       <label class="check"><input id="setTxHigh" type="checkbox"> תמלול בדיוק גבוה
@@ -102,6 +111,7 @@
           <button id="btnHistDelete" type="button" class="danger">מחיקה</button>
         </div>
         <p id="histMsg" class="note" role="status"></p>
+        <div id="histNotice" class="notice-preview" hidden></div>
         <canvas id="histPreview"></canvas>
       </div>
     </div>
@@ -131,6 +141,18 @@
         </div>
       </div>
 
+      <div id="noticeSection" hidden>
+        <h2 class="sect">הודעה מטעם המומחית</h2>
+        <p id="noticeNote" class="note"></p>
+        <div id="noticeBody" class="card">
+          <div id="noticeFields"></div>
+          <div class="actions">
+            <button id="btnNoticeShare" type="button" class="primary">שיתוף</button>
+            <button id="btnNoticeDownload" type="button">שמירה לטלפון</button>
+          </div>
+          <div id="noticePreview" class="notice-preview" aria-label="תצוגה של השורות שמשתנות"></div>
+        </div>
+      </div>
       <div id="demandSection">
         <h2 class="sect">דרישות תשלום</h2>
         <label>חלוקת שכר הטרחה

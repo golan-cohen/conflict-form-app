@@ -6,6 +6,7 @@ import * as pay from './pay.mjs';
 import * as hist from './history.js';
 import * as casesView from './casesView.js';
 import { parseCase } from './cases.mjs';
+import * as notice from './notice.mjs';
 import { demandEditor, sentenceOf } from './demandEditor.js';
 import { enableZoom } from './zoom.js';
 
@@ -45,10 +46,11 @@ async function toTransparentPng(blob) {
 }
 
 // ---------- state ----------
-const EMPTY = () => ({ name: '', id: '', sig: null, sigScale: 100, tpl: null, tplName: '', fee: 8000, vat: 18, txHigh: false, customShares: [] });
+const EMPTY = () => ({ name: '', id: '', sig: null, sigScale: 100, tpl: null, tplName: '', noticeTpl: null, noticeTplName: '', fee: 8000, vat: 18, txHigh: false, customShares: [] });
 let settings = EMPTY();
 let current = null;   // { bytes, pages, formPage }
 let formOut = null;   // { name, bytes }
+let noticeOut = null; // { name, bytes, edit } - Word file
 let demandsOut = [];  // [{ name, bytes, sentence }]
 let tplCache = null;  // { bytes, spots }
 let fontBytes = null, measureFont = null, serif = null;
@@ -65,6 +67,7 @@ function showSettings(show) {
     $('setName').value = settings.name; $('setId').value = settings.id; $('setSigScale').value = settings.sigScale; $('setTxHigh').checked = settings.txHigh;
     $('setFee').value = settings.fee; $('setVat').value = settings.vat;
     $('tplInfo').textContent = settings.tpl ? `תבנית שמורה: ${settings.tplName}` : 'לא נשמרה תבנית';
+    $('noticeInfo').textContent = settings.noticeTpl ? `תבנית שמורה: ${settings.noticeTplName}` : 'לא נשמרה תבנית';
     showSigPreview(settings.sig);
     if (!settingsReady()) $('grpForm').open = true;
     showAppVersion();
@@ -76,7 +79,16 @@ function showSigPreview(bytes) {
   img.src = URL.createObjectURL(new Blob([bytes], { type: 'image/png' })); img.hidden = false;
 }
 
-let pendingSig = null, pendingTpl = null;
+let pendingSig = null, pendingTpl = null, pendingNotice = null;
+$('setNotice').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  try {
+    const t = notice.readNoticeTemplate(bytes);
+    if (!t.ok) { $('noticeInfo').textContent = 'לא זיהיתי בקובץ הזה את "לכבוד" ואת שורת "הנדון".'; return; }
+    pendingNotice = { bytes, name: f.name }; $('noticeInfo').textContent = `תבנית חדשה: ${f.name} (תישמר בלחיצה על שמירה)`;
+  } catch (err) { $('noticeInfo').textContent = 'לא הצלחתי לקרוא את הקובץ. צריך קובץ Word (docx).'; }
+});
 $('setSig').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   pendingSig = await toTransparentPng(f); showSigPreview(pendingSig);
@@ -98,8 +110,9 @@ $('btnSave').addEventListener('click', async () => {
   settings.fee = Number($('setFee').value) || 8000; settings.vat = Number($('setVat').value) || 18;
   if (pendingSig) settings.sig = pendingSig;
   if (pendingTpl) { settings.tpl = pendingTpl.bytes; settings.tplName = pendingTpl.name; tplCache = null; }
+  if (pendingNotice) { settings.noticeTpl = pendingNotice.bytes; settings.noticeTplName = pendingNotice.name; }
   for (const k of Object.keys(EMPTY())) await kvSet(k, settings[k]);
-  pendingSig = null; pendingTpl = null;
+  pendingSig = null; pendingTpl = null; pendingNotice = null;
   if (!settingsReady()) alertStatus('חסרים פרטים: שם, ת"ז ותמונת חתימה.');
   showSettings(!settingsReady());
   if (current) await render();
@@ -197,11 +210,13 @@ async function handleFile(file) {
     $('caseNo').value = caseNo;
     current.caseType = pay.findCaseType(pages, caseNo);
     current.parties = pay.parseParties(pages);
+    current.parsed = parseCase(pages, caseNo);
+    current.notice = null; // fields of the expert's notice, filled on first render
     try {
-      await casesView.upsertFromPdf(parseCase(pages, caseNo), current.parties);
+      await casesView.upsertFromPdf(current.parsed, current.parties);
       await casesView.saveAppointment(caseNo, bytes);
     } catch (e) { console.error(e); }
-    current.session = { form: null, demand: {} }; // history ids for this file
+    current.session = { form: null, notice: null, demand: {} }; // history ids for this file
     current.demandState = {}; current.demandMode = null;
     const split = pay.detectFeeSplit(pages);
     $('splitMode').value = split.mode;
@@ -262,6 +277,7 @@ async function render() {
     formOut = { name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, bytes: out, edit: { base: current.formBase, ...who } };
   }
   $('formSection').hidden = !formOut;
+  renderNotice(caseNo);
   if (formOut) { enableZoom($('preview')); await drawPreview(formOut.bytes, $('preview')); }
   // payment demands
   demandsOut = [];
@@ -319,7 +335,7 @@ async function render() {
       await drawPreview(d.bytes, c, 2);
     }
   }
-  $('btnShareAll').hidden = !(formOut || demandsOut.length);
+  $('btnShareAll').hidden = !(formOut || noticeOut || demandsOut.length);
   $('result').hidden = false;
   await saveSession(caseNo);
 }
@@ -330,6 +346,10 @@ async function saveSession(caseNo) {
   if (formOut) {
     ses.form ??= hist.newId();
     await hist.saveItem({ id: ses.form, cat: 'form', caseNo, name: formOut.name, date: now, bytes: formOut.bytes, edit: formOut.edit });
+  }
+  if (noticeOut) {
+    ses.notice ??= hist.newId();
+    await hist.saveItem({ id: ses.notice, cat: 'notice', caseNo, name: noticeOut.name, date: now, bytes: noticeOut.bytes, edit: noticeOut.edit });
   }
   const keep = new Set();
   for (const d of demandsOut) {
@@ -351,6 +371,11 @@ async function regenerate(item, e) {
     const who = { name: e.name, id: e.id };
     const { out } = await fillForm(item.edit.base, pages, fp, who);
     return { bytes: out, caseNo, name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, edit: { ...item.edit, ...who } };
+  }
+  if (item.cat === 'notice') {
+    if (!settings.noticeTpl) throw new Error('חסרה תבנית ההודעה בהגדרות');
+    const f = { ...item.edit, ...e, caseNo: item.caseNo };
+    return { bytes: notice.buildNotice(settings.noticeTpl, f), caseNo: item.caseNo, name: item.name, edit: f };
   }
   if (!settings.tpl) throw new Error('חסרה תבנית דרישת תשלום בהגדרות');
   const spots = await ensureTemplate();
@@ -386,25 +411,65 @@ $('caseNo').addEventListener('input', () => { clearTimeout(timer); timer = setTi
 $('splitMode').addEventListener('change', render);
 $('filePick').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFile(f); e.target.value = ''; });
 
+const mimeOf = name => /\.docx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
+
+// Expert's notice (Word): fields from the appointment letter, editable, with a text preview of the lines that change.
+let noticeTimer = null;
+function renderNotice(caseNo) {
+  noticeOut = null;
+  const sec = $('noticeSection');
+  if (!settings.noticeTpl) {
+    sec.hidden = false; $('noticeBody').hidden = true;
+    $('noticeNote').textContent = 'כדי להפיק את ההודעה מטעם המומחית, יש להעלות בהגדרות את קובץ ה-Word שלה (פעם אחת).';
+    return;
+  }
+  if (!caseNo) { sec.hidden = true; return; }
+  sec.hidden = false; $('noticeBody').hidden = false; $('noticeNote').textContent = '';
+  const tpl = notice.readNoticeTemplate(settings.noticeTpl);
+  const f = current.notice ||= notice.noticeFields({ ...current.parsed, caseNo }, current.caseType, tpl);
+  f.caseNo = caseNo;
+  const build = () => {
+    noticeOut = { name: notice.noticeFileName(settings.noticeTplName, caseNo), bytes: notice.buildNotice(settings.noticeTpl, f), edit: { ...f } };
+    showNoticePreview($('noticePreview'), f);
+  };
+  const box = $('noticeFields'); box.innerHTML = '';
+  for (const [k, label] of [['court', 'בית משפט'], ['judge', 'שופט/ת (כפי שיופיע בכותרת)'], ['judgeShort', "בגוף המכתב: \"לידיעת כב' ...\""]]) {
+    const i = Object.assign(document.createElement('input'), { value: f[k] || '', autocomplete: 'off' });
+    i.addEventListener('input', () => {
+      f[k] = i.value.trim();
+      if (k === 'judge') { f.judgeShort = notice.judgeTitle(f.judge); box.querySelectorAll('input')[2].value = f.judgeShort; }
+      clearTimeout(noticeTimer); noticeTimer = setTimeout(async () => { build(); await saveSession(caseNo); }, 250);
+    });
+    const l = document.createElement('label'); l.append(label, i); box.append(l);
+  }
+  build();
+}
+function showNoticePreview(el, f) {
+  el.innerHTML = '';
+  for (const [t, cls] of notice.noticePreview(f)) { const p = document.createElement('p'); p.textContent = t; if (cls) p.className = 'np-' + cls; el.append(p); }
+}
+
 async function shareFiles(list) {
   for (const o of list) { // sharing moves the case forward in the case list
-    const m = o.name.match(/^(טופס ניגוד עניינים|דרישת תשלום).*?(\d{3,6}-\d{2}-\d{2})\.pdf$/);
-    if (m) casesView.onShared(m[2], m[1].startsWith('טופס') ? 'form' : 'demand').catch(console.error);
+    const m = o.name.match(/^(טופס ניגוד עניינים|דרישת תשלום|הודעה).*?(\d{3,6}-\d{2}-\d{2})\.(pdf|docx)$/);
+    if (m) casesView.onShared(m[2], m[1].startsWith('דרישת') ? 'demand' : 'form').catch(console.error);
   }
-  const files = list.map(o => new File([o.bytes], o.name, { type: 'application/pdf' }));
+  const files = list.map(o => new File([o.bytes], o.name, { type: mimeOf(o.name) }));
   if (navigator.canShare && navigator.canShare({ files })) {
     try { await navigator.share({ files }); } catch (e) { /* cancelled */ }
   } else list.forEach(download);
 }
 function download(o) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([o.bytes], { type: 'application/pdf' }));
+  a.href = URL.createObjectURL(new Blob([o.bytes], { type: mimeOf(o.name) }));
   a.download = o.name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 $('btnShare').addEventListener('click', () => formOut && shareFiles([formOut]));
 $('btnDownload').addEventListener('click', () => formOut && download(formOut));
-$('btnShareAll').addEventListener('click', () => shareFiles([formOut, ...demandsOut].filter(Boolean)));
+$('btnShareAll').addEventListener('click', () => shareFiles([formOut, noticeOut, ...demandsOut].filter(Boolean)));
+$('btnNoticeShare').addEventListener('click', () => noticeOut && shareFiles([noticeOut]));
+$('btnNoticeDownload').addEventListener('click', () => noticeOut && download(noticeOut));
 
 // ---------- share target: files handed over by the service worker ----------
 // Returns true if voice messages were shared (so the settings screen shouldn't take over).
@@ -441,6 +506,7 @@ casesView.initCases({
 $('btnCaseBack').addEventListener('click', async () => { await casesView.flushCase(); await casesView.showList(); });
 hist.initHistory({
   regenerate, share: shareFiles, preview: drawPreview, zoom: enableZoom, back: casesView.backToCase,
+  noticePreview: showNoticePreview, judgeTitle: notice.judgeTitle,
   demandOpts: () => ({
     total: settings.fee * (1 + settings.vat / 100),
     custom: () => settings.customShares || [],

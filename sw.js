@@ -1,9 +1,9 @@
 // Offline cache + Android share target. Nothing here talks to any server except fetching the app's own files.
 // (The transcription model is downloaded by whisper-worker.js straight from huggingface.co and cached by it.)
-const VERSION = 'coi-v33'; // also shown in Settings as the app version
+const VERSION = 'coi-v34'; // also shown in Settings as the app version
 const ENGINE = 'coi-engine-tjs-4.3.2'; // rename when vendor/transformers changes
 const KEEP = [VERSION, ENGINE, 'coi-shared', 'transformers-cache'];
-const ASSETS = ['./', 'index.html', 'app.js', 'core.mjs', 'pay.mjs', 'history.js', 'cases.mjs', 'casesView.js', 'demandEditor.js', 'zoom.js', 'tplfont.mjs', 'transcribe.js', 'whisper-worker.js', 'model.js', 'model-status.json', 'style.css', 'manifest.webmanifest',
+const ASSETS = ['./', 'index.html', 'app.js', 'core.mjs', 'pay.mjs', 'history.js', 'cases.mjs', 'casesView.js', 'notice.mjs', 'vendor/fflate.mjs', 'demandEditor.js', 'zoom.js', 'tplfont.mjs', 'transcribe.js', 'whisper-worker.js', 'model.js', 'model-status.json', 'style.css', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'fonts/hebrew.ttf', 'fonts/serif-Regular.ttf', 'fonts/serif-Bold.ttf',
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/pdf-lib.min.js', 'vendor/fontkit.umd.min.js',
   'vendor/standard_fonts/FoxitDingbats.pfb', 'vendor/standard_fonts/FoxitFixed.pfb', 'vendor/standard_fonts/FoxitFixedBold.pfb', 'vendor/standard_fonts/FoxitFixedBoldItalic.pfb', 'vendor/standard_fonts/FoxitFixedItalic.pfb', 'vendor/standard_fonts/FoxitSerif.pfb', 'vendor/standard_fonts/FoxitSerifBold.pfb', 'vendor/standard_fonts/FoxitSerifBoldItalic.pfb', 'vendor/standard_fonts/FoxitSerifItalic.pfb', 'vendor/standard_fonts/FoxitSymbol.pfb', 'vendor/standard_fonts/LICENSE_FOXIT', 'vendor/standard_fonts/LICENSE_LIBERATION', 'vendor/standard_fonts/LiberationSans-Bold.ttf', 'vendor/standard_fonts/LiberationSans-BoldItalic.ttf', 'vendor/standard_fonts/LiberationSans-Italic.ttf', 'vendor/standard_fonts/LiberationSans-Regular.ttf'];

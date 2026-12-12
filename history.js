@@ -5,7 +5,7 @@
 import { demandEditor, parseSentence, sentenceOf } from './demandEditor.js';
 
 const DB = 'coi-history', STORE = 'items';
-const CAT_LABEL = { form: 'טופס ניגוד עניינים', demand: 'דרישת תשלום', appt: 'כתב מינוי' };
+const CAT_LABEL = { form: 'טופס ניגוד עניינים', demand: 'דרישת תשלום', appt: 'כתב מינוי', notice: 'הודעה מטעם המומחית' };
 const $ = id => document.getElementById(id);
 
 function db() {
@@ -51,7 +51,7 @@ export function initHistory(h) {
 export const fmtDate = ms => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' });
 export const fmtTime = ms => new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
 
-export const itemLabel = it => it.cat === 'appt' ? CAT_LABEL.appt : it.cat === 'form' ? CAT_LABEL.form
+export const itemLabel = it => it.cat !== 'demand' ? CAT_LABEL[it.cat] || it.name
   : 'דרישת תשלום ' + (it.name.match(/דרישת תשלום (.+?) [\d-]+\.pdf$/)?.[1] || '');
 
 function field(label, key, value, multiline) {
@@ -84,8 +84,21 @@ export async function openEditor(id) {
   $('histMsg').textContent = '';
   const f = $('histFields'); f.innerHTML = '';
   $('btnHistSave').hidden = it.cat === 'appt';
+  const isNotice = it.cat === 'notice';
+  $('histNotice').hidden = !isNotice;
+  hooks.zoom($('histPreview')).hidden = isNotice;
   if (it.cat === 'appt') {
     // the original appointment letter: view and share only
+  } else if (isNotice) {
+    f.append(field('בית משפט', 'court', it.edit.court), field('שופט/ת (כפי שיופיע בכותרת)', 'judge', it.edit.judge), field("בגוף המכתב: \"לידיעת כב' ...\"", 'judgeShort', it.edit.judgeShort));
+    edits = { court: it.edit.court, judge: it.edit.judge, judgeShort: it.edit.judgeShort };
+    for (const i of f.querySelectorAll('[data-key]')) i.addEventListener('input', () => {
+      edits[i.dataset.key] = i.value.trim();
+      if (i.dataset.key === 'judge') { edits.judgeShort = hooks.judgeTitle(edits.judge); f.querySelector('[data-key=judgeShort]').value = edits.judgeShort; }
+      hooks.noticePreview($('histNotice'), { ...it.edit, ...edits }); $('histMsg').textContent = 'יש שינויים שלא נשמרו.';
+    });
+    hooks.noticePreview($('histNotice'), it.edit);
+    return;
   } else if (it.cat === 'form') {
     f.append(field('מספר תיק', 'caseNo', it.caseNo), field('שם', 'name', it.edit.name), field('מספר זהות', 'id', it.edit.id));
     for (const i of f.querySelectorAll('[data-key]')) {
@@ -110,7 +123,7 @@ async function saveEdits() {
     const item = { ...editing, ...upd, date: Date.now() }; // replaces the old file
     await saveItem(item); editing = item;
     $('histTitle').textContent = itemLabel(item); $('histSub').textContent = 'תיק \u2066' + (item.caseNo || '') + '\u2069';
-    await hooks.preview(item.bytes, $('histPreview'), item.cat === 'demand' ? 2 : 0);
+    if (item.cat === 'notice') hooks.noticePreview($('histNotice'), item.edit); else await hooks.preview(item.bytes, $('histPreview'), item.cat === 'demand' ? 2 : 0);
     $('histMsg').textContent = 'נשמר. הקובץ החדש החליף את הקודם.';
     hooks.share([item]);
   } catch (e) {
