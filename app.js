@@ -17,6 +17,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 const $ = id => document.getElementById(id);
 const PDF_OPTS = { standardFontDataUrl: './vendor/standard_fonts/', disableFontFace: true, useSystemFonts: false };
 
+// On a computer, "save to phone" buttons save to the computer.
+const SAVE_LABEL = matchMedia('(hover:hover) and (pointer:fine)').matches ? 'שמירה למחשב' : 'שמירה לטלפון';
+
 // ---------- local storage (IndexedDB, never leaves the device) ----------
 const DB = 'coi-app', STORE = 'kv';
 function idb() {
@@ -364,7 +367,7 @@ async function render() {
       const acts = document.createElement('div'); acts.className = 'actions';
       const b = document.createElement('button'); b.type = 'button'; b.className = 'primary'; b.textContent = 'שיתוף';
       b.addEventListener('click', () => shareFiles([d]));
-      const dl = document.createElement('button'); dl.type = 'button'; dl.textContent = 'שמירה לטלפון';
+      const dl = document.createElement('button'); dl.type = 'button'; dl.textContent = SAVE_LABEL;
       dl.addEventListener('click', () => download(d));
       acts.append(b, dl);
       row.className = 'demand card';
@@ -463,6 +466,31 @@ async function drawPreview(bytes, canvas, pageNo = 0) {
 let timer;
 $('caseNo').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
 $('splitMode').addEventListener('change', render);
+for (const id of ['btnDownload', 'btnNoticeDownload']) $(id).textContent = SAVE_LABEL;
+// ---------- drag and drop from the computer: a PDF goes to the form, recordings to transcription ----------
+{
+  const isAudio = f => f.type.startsWith('audio/') || /\.(opus|ogg|oga|m4a|mp3|wav|aac|amr|weba)$/i.test(f.name);
+  const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+  const dropAllowed = () => !$('viewMain').hidden || (!$('viewHistory').hidden && !$('histListWrap').hidden);
+  const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  let depth = 0;
+  const overlay = on => { $('dropOverlay').hidden = !on; };
+  window.addEventListener('dragenter', e => { if (!hasFiles(e) || !dropAllowed()) return; e.preventDefault(); depth++; overlay(true); });
+  window.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = dropAllowed() ? 'copy' : 'none'; });
+  window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth) overlay(false); });
+  window.addEventListener('drop', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; overlay(false);
+    if (!dropAllowed()) return;
+    const files = [...e.dataTransfer.files];
+    const pdf = files.find(isPdf), audio = files.filter(isAudio);
+    if (!pdf && !audio.length) { alertStatus('אפשר לגרור רק קובץ PDF או הקלטות.'); return; }
+    if ($('viewMain').hidden) { $('viewHistory').hidden = true; $('viewSettings').hidden = true; $('viewMain').hidden = false; }
+    const feed = (input, list) => { const dt = new DataTransfer(); list.forEach(f => dt.items.add(f)); input.files = dt.files; input.dispatchEvent(new Event('change')); };
+    if (pdf) feed($('filePick'), [pdf]);
+    else feed($('audioPick'), audio);
+  });
+}
 $('filePick').addEventListener('change', e => { const f = e.target.files[0]; if (f) handleFile(f); e.target.value = ''; });
 
 const mimeOf = name => /\.docx$/i.test(name) ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : 'application/pdf';
