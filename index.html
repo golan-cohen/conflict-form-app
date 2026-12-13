@@ -122,6 +122,7 @@
       <small class="hint">ממלא וחותם את טופס ניגוד העניינים</small>
       <input id="filePick" type="file" accept="application/pdf" hidden>
     </label>
+    <p class="dropHint">אפשר גם לגרור לכאן קובץ PDF או הקלטות מהמחשב.</p>
     <p id="status" role="status"></p>
 
     <div id="result" hidden>
@@ -209,6 +210,7 @@
     </div>
   </section>
 </main>
+<div id="dropOverlay" hidden><div><strong>שחררו כאן את הקובץ</strong><span>PDF ימולא וייחתם, הקלטות יתומללו</span></div></div>
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/fontkit.umd.min.js"></script>
 <script type="module" src="app.js"></script>
