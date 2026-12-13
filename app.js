@@ -17,8 +17,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
 const $ = id => document.getElementById(id);
 const PDF_OPTS = { standardFontDataUrl: './vendor/standard_fonts/', disableFontFace: true, useSystemFonts: false };
 
-// On a computer, "save to phone" buttons save to the computer.
-const SAVE_LABEL = matchMedia('(hover:hover) and (pointer:fine)').matches ? 'שמירה למחשב' : 'שמירה לטלפון';
+// The app runs on phones and computers alike, so texts say "device".
+const SAVE_LABEL = 'שמירה למכשיר';
 
 // ---------- local storage (IndexedDB, never leaves the device) ----------
 const DB = 'coi-app', STORE = 'kv';
@@ -153,7 +153,7 @@ $('btnSave').addEventListener('click', async () => {
   if (current) await render();
 });
 $('btnWipe').addEventListener('click', async () => {
-  if (!confirm('האם אתה בטוח?\n\nכל הנתונים יימחקו מהטלפון: השם, תעודת הזהות, החתימה, קבצי הדוגמה וההגדרות. אי אפשר לשחזר אותם.')) return;
+  if (!confirm('האם אתה בטוח?\n\nכל הנתונים יימחקו מהמכשיר: השם, תעודת הזהות, החתימה, קבצי הדוגמה וההגדרות. אי אפשר לשחזר אותם.')) return;
   await kvClear(); settings = EMPTY(); tplCache = null;
   showSettings(true);
 });

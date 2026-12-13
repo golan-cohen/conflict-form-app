@@ -21,7 +21,7 @@
 <main>
   <section id="viewSettings" hidden>
     <h2 class="sect">הגדרות</h2>
-    <p class="note">לוחצים על נושא כדי לפתוח את ההגדרות שלו. הכל נשמר רק בטלפון הזה.</p>
+    <p class="note">לוחצים על נושא כדי לפתוח את ההגדרות שלו. הכל נשמר רק במכשיר הזה.</p>
 
     <details id="grpForm" class="grp">
       <summary>טופס ניגוד עניינים</summary>
@@ -74,9 +74,9 @@
 
     <div class="row">
       <button id="btnSave" type="button" class="primary">שמירה</button>
-      <button id="btnWipe" type="button" class="danger small">מחיקת כל הנתונים מהטלפון</button>
+      <button id="btnWipe" type="button" class="danger small">מחיקת כל הנתונים מהמכשיר</button>
     </div>
-    <p class="note">שום מידע לא נשלח לאינטרנט. הקובץ, הפרטים והחתימה מעובדים ונשמרים רק בתוך הדפדפן בטלפון.</p>
+    <p class="note">שום מידע לא נשלח לאינטרנט. הקובץ, הפרטים והחתימה מעובדים ונשמרים רק בתוך הדפדפן במכשיר.</p>
     <div id="appVersion" class="badge"><span class="dot"></span><span id="appVersionText">בודק גרסה…</span>
       <button id="btnAppUpdate" type="button" class="small" hidden>עדכון עכשיו</button></div>
     <div id="modelBadge" class="badge" hidden><span class="dot"></span><span id="modelBadgeText"></span>
@@ -91,7 +91,7 @@
       <div id="statusChips" class="chips" role="group" aria-label="סינון לפי סטטוס"></div>
       <p id="histEmpty" class="note" hidden>אין תיקים להצגה.</p>
       <div id="histList"></div>
-      <p class="note">התיקים והקבצים נשמרים רק בטלפון הזה.</p>
+      <p class="note">התיקים והקבצים נשמרים רק במכשיר הזה.</p>
     </div>
     <div id="caseView" hidden>
       <button id="btnCaseBack" type="button" class="link2">חזרה לתיקים</button>
@@ -136,7 +136,7 @@
         <div class="card">
           <div class="actions">
             <button id="btnShare" type="button" class="primary">שיתוף</button>
-            <button id="btnDownload" type="button">שמירה לטלפון</button>
+            <button id="btnDownload" type="button">שמירה למכשיר</button>
           </div>
           <canvas id="preview"></canvas>
         </div>
@@ -149,7 +149,7 @@
           <div id="noticeFields"></div>
           <div class="actions">
             <button id="btnNoticeShare" type="button" class="primary">שיתוף</button>
-            <button id="btnNoticeDownload" type="button">שמירה לטלפון</button>
+            <button id="btnNoticeDownload" type="button">שמירה למכשיר</button>
           </div>
           <div id="noticePreview" class="notice-preview" aria-label="תצוגה של השורות שמשתנות" hidden></div>
           <canvas id="noticeCanvas"></canvas>
@@ -174,7 +174,7 @@
 
     <hr id="pickSep">
     <label id="audioPickLabel" class="pick">תמלול הודעות קוליות
-      <small class="hint">הופך הקלטה לטקסט, בתוך הטלפון</small>
+      <small class="hint">הופך הקלטה לטקסט, בתוך המכשיר</small>
       <input id="audioPick" type="file" accept="audio/*,.opus,.ogg,.m4a,.mp3" multiple hidden>
     </label>
     <button id="homeCases" type="button" class="pick homeCases">תיקים
