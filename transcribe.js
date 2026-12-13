@@ -113,7 +113,7 @@ function showNotifyOffer() {
   if (!canNotify() || Notification.permission === 'granted') { box.hidden = true; return; }
   box.hidden = false;
   if (Notification.permission === 'denied') {
-    box.querySelector('p').textContent = 'ההתראות לאפליקציה חסומות. אפשר להפעיל אותן בהגדרות הטלפון (אפליקציות, ניגוד עניינים, התראות).';
+    box.querySelector('p').textContent = 'ההתראות לאפליקציה חסומות. אפשר להפעיל אותן בהגדרות המכשיר (התראות של האפליקציה או של הדפדפן).';
     $('btnTxNotify').hidden = true;
   }
 }
@@ -138,10 +138,10 @@ function getWorker() {
   worker = new Worker('whisper-worker.js', { type: 'module' });
   worker.onmessage = e => {
     const m = e.data, p = pending.get(m.id);
-    if (m.type === 'loading') status(m.cached ? 'טוען את מודל התמלול מהטלפון (בלי הורדה)…' : 'טוען את מודל התמלול…');
+    if (m.type === 'loading') status(m.cached ? 'טוען את מודל התמלול מהמכשיר (בלי הורדה)…' : 'טוען את מודל התמלול…');
     else if (m.type === 'download') {
       const pct = m.total ? Math.min(100, Math.round(100 * m.loaded / m.total)) : 0;
-      if (m.cached) status(`טוען את מודל התמלול מהטלפון (בלי הורדה): ${pct}%`);
+      if (m.cached) status(`טוען את מודל התמלול מהמכשיר (בלי הורדה): ${pct}%`);
       else status(m.total ? `מוריד את מודל התמלול (פעם ראשונה בלבד): ${mb(m.loaded)} מתוך ${mb(m.total)} MB` : `מוריד את מודל התמלול: ${mb(m.loaded)} MB`);
     } else if (m.type === 'ready') { lastLoadMs = m.loadMs || 0; status(`${m.quality === 'high' ? 'מודל דיוק גבוה מוכן' : 'המודל מוכן'} (${ENGINE_HE[m.engine] || ''}, טעינה ${Math.round(m.loadMs / 1000)} שנ').`); }
     else if (m.type === 'partial' && p) p.onPartial(m.text);
