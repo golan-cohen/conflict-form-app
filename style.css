@@ -210,3 +210,6 @@ body.mode-pdf #homeCases, body.mode-audio #homeCases { display:none !important; 
 #viewMain > button.pick { width:100%; font-weight:700; }
 #viewMain > .pick { min-height:104px; box-sizing:border-box; }
 #viewMain > .pick { margin:0 0 14px !important; }
+/* settings: save on the right, a small wipe button pushed to the left */
+#viewSettings > .row { align-items:center; }
+#btnWipe { margin-inline-start:auto; font-size:.8rem; padding:6px 10px; font-weight:600; }
