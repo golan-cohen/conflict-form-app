@@ -67,11 +67,9 @@ export function buildNotice(docx, f) {
   return zipSync(files, { level: 6 });
 }
 
-// Name like the samples: "הודעה מטעם המומחית ד״ר פלדשטיין 8204-05-26.docx" (from the template's own name)
-export function noticeFileName(tplName, caseNo) {
-  const base = (tplName || '').replace(/\.docx$/i, '').replace(CASE_RE, '').replace(/\s+/g, ' ').trim() || 'הודעה מטעם המומחית';
-  return `${base} ${caseNo}.docx`;
-}
+// A fixed name built only from the case: "הודעה מטעם המומחית 8204-05-26.pdf".
+// Never from the template's file name, which may be anything (e.g. "דוגמא להעלאה").
+export const noticeFileName = (caseNo, ext = 'docx') => `הודעה מטעם המומחית${caseNo ? ' ' + caseNo : ''}.${ext}`;
 
 // Fields for a case from what was read from the appointment letter.
 export function noticeFields(parsed, caseType, tpl) {
