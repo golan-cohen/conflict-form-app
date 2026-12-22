@@ -67,9 +67,12 @@ export function buildNotice(docx, f) {
   return zipSync(files, { level: 6 });
 }
 
-// A fixed name built only from the case: "הודעה מטעם המומחית 8204-05-26.pdf".
+// "הודעה מטעם המומחית <expert's full name from Settings> <case number>.pdf".
 // Never from the template's file name, which may be anything (e.g. "דוגמא להעלאה").
-export const noticeFileName = (caseNo, ext = 'docx') => `הודעה מטעם המומחית${caseNo ? ' ' + caseNo : ''}.${ext}`;
+// Characters that file systems refuse are dropped; a straight quote (ד"ר) becomes gershayim (ד״ר).
+const fileSafe = t => (t || '').replace(/"/g, '״').replace(/[\\/:*?<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+export const noticeFileName = (caseNo, ext = 'docx', expert = '') =>
+  ['הודעה מטעם המומחית', fileSafe(expert), fileSafe(caseNo)].filter(Boolean).join(' ') + '.' + ext;
 
 // Fields for a case from what was read from the appointment letter.
 export function noticeFields(parsed, caseType, tpl) {
