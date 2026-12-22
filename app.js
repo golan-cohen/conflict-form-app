@@ -502,7 +502,7 @@ async function ensureNoticeSpots() {
   if (!noticeSpots) { const { pages } = await core.readPages(pdfjs, settings.noticeTpl, PDF_OPTS, true); noticeSpots = NP.withMargins(NP.findNoticeSpots(pages), pages); }
   return noticeSpots;
 }
-const noticeName = caseNo => notice.noticeFileName(settings.noticeTplName.replace(/\.pdf$/i, '.docx'), caseNo).replace(/\.docx$/, isPdf(settings.noticeTpl) ? '.pdf' : '.docx');
+const noticeName = caseNo => notice.noticeFileName(caseNo, isPdf(settings.noticeTpl) ? 'pdf' : 'docx');
 async function makeNotice(f) {
   if (!isPdf(settings.noticeTpl)) return notice.buildNotice(settings.noticeTpl, f);
   await loadFonts();
@@ -545,7 +545,16 @@ function showNoticePreview(el, f) {
   for (const [t, cls] of notice.noticePreview(f)) { const p = document.createElement('p'); p.textContent = t; if (cls) p.className = 'np-' + cls; el.append(p); }
 }
 
+// Notices saved before the fixed naming may carry the template's file name; always share them under the case name.
+const outName = o => (o.cat === 'notice'
+  ? notice.noticeFileName(o.caseNo || o.name.match(/\d{3,6}-\d{2}-\d{2}/)?.[0] || '', /\.pdf$/i.test(o.name) ? 'pdf' : 'docx')
+  : o.name);
+// One-time fix of notices already saved in the cases under the template's file name.
+hist.allItems().then(async items => {
+  for (const it of items) if (it.cat === 'notice' && outName(it) !== it.name) await hist.saveItem({ ...it, name: outName(it) });
+}).catch(console.error);
 async function shareFiles(list) {
+  list = list.map(o => ({ ...o, name: outName(o) }));
   for (const o of list) { // sharing moves the case forward in the case list
     const m = o.name.match(/^(טופס ניגוד עניינים|דרישת תשלום|הודעה).*?(\d{3,6}-\d{2}-\d{2})\.(pdf|docx)$/);
     if (m) casesView.onShared(m[2], m[1].startsWith('דרישת') ? 'demand' : 'form').catch(console.error);
@@ -556,6 +565,7 @@ async function shareFiles(list) {
   } else list.forEach(download);
 }
 function download(o) {
+  o = { ...o, name: outName(o) };
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([o.bytes], { type: mimeOf(o.name) }));
   a.download = o.name; document.body.appendChild(a); a.click(); a.remove();
