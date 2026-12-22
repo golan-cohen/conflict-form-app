@@ -546,7 +546,13 @@ function showNoticePreview(el, f) {
 }
 
 // Notices saved before the fixed naming may carry the template's file name; always share them under the case name.
-const outName = o => (o.cat === 'notice' ? notice.noticeFileName(o.caseNo, /\.pdf$/i.test(o.name) ? 'pdf' : 'docx') : o.name);
+const outName = o => (o.cat === 'notice'
+  ? notice.noticeFileName(o.caseNo || o.name.match(/\d{3,6}-\d{2}-\d{2}/)?.[0] || '', /\.pdf$/i.test(o.name) ? 'pdf' : 'docx')
+  : o.name);
+// One-time fix of notices already saved in the cases under the template's file name.
+hist.allItems().then(async items => {
+  for (const it of items) if (it.cat === 'notice' && outName(it) !== it.name) await hist.saveItem({ ...it, name: outName(it) });
+}).catch(console.error);
 async function shareFiles(list) {
   list = list.map(o => ({ ...o, name: outName(o) }));
   for (const o of list) { // sharing moves the case forward in the case list
