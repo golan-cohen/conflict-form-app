@@ -24,7 +24,7 @@ function groupLines(items) {
 
 const lineText = l => l.toks.map(t => t.str).join(' ');
 // visual left-to-right string, gluing tokens that touch (keeps numbers like 8204-05-26 intact)
-function visualLTR(l) {
+export function visualLTR(l) {
   const toks = [...l.toks].sort((a, b) => a.x - b.x);
   let s = '', prevEnd = null;
   for (const t of toks) {
@@ -52,7 +52,14 @@ export async function readPages(pdfjs, bytes, opts = {}, withFonts = false) {
     }
     pages.push({ index: p - 1, lines, text: lines.map(lineText).join('\n') });
   }
-  return { doc, pages };
+  // Scanned letter: its text is a machine reading (invisible OCR text over a picture), or there is no text at all.
+  const info = (await doc.getMetadata().catch(() => null))?.info || {};
+  let scanned = /ocr|tesseract/i.test(`${info.Creator} ${info.Producer}`) || !pages.some(p => p.text.trim());
+  for (let p = 1; p <= Math.min(doc.numPages, 3) && !scanned; p++) {
+    const ops = await (await doc.getPage(p)).getOperatorList();
+    scanned = ops.fnArray.some((fn, i) => fn === pdfjs.OPS.setTextRenderingMode && ops.argsArray[i][0] === 3);
+  }
+  return { doc, pages, scanned };
 }
 
 // ---------- detection ----------
@@ -95,7 +102,11 @@ export function findCaseNumber(pages, formPage) {
     for (const l of pg.lines) { const m = visualLTR(l).match(CASE_RE); if (m) return m[0]; }
     return null;
   };
-  return (formPage && search(formPage)) || search(pages[0]) || pages.map(search).find(Boolean) || '';
+  const first = (formPage && search(formPage)) || search(pages[0]);
+  if (first) return first;
+  // elsewhere in the file: only if a single number appears (a decision may cite other cases)
+  const others = [...new Set(pages.map(search).filter(Boolean))];
+  return others.length === 1 ? others[0] : '';
 }
 
 // Old form ("טופס 6", תקנה 89) has a judge-name field.
@@ -148,6 +159,17 @@ export function computeTargets(formPage, { name, id, judge }, measure = s => s.l
       circles.push({ x0, x1, y: tok.y, size: tok.size }); done = true; break;
     }
     if (done) continue;
+    // scanned letters (OCR): the slash is glued to the next word or lost: "יש" "/אין" "לי", "יש" "אין" "לי", "נתתי" "/לא" "נתתי"
+    for (let i = 0; i + 1 < t.length && i < 5; i++) {
+      const w = t[i].str.replace(/^[□☐]/, ''), a = t[i + 1];
+      const m = w === 'יש' ? a.str.match(/^\/?\s*(אין(?:\s*לי)?)$/) : w === 'נתתי' ? a.str.match(/^\/?\s*(לא(?:\s*נתתי)?)$/) : null;
+      if (!m) continue;
+      let { x0, x1 } = rangeInToken(a, a.str.length - m[1].length, m[1].length, measure);
+      const nxt = t[i + 2];
+      if (/^(אין|לא)$/.test(m[1]) && nxt && nxt.str === (w === 'יש' ? 'לי' : 'נתתי') && x0 - (nxt.x + nxt.w) < a.size * 1.5) x0 = nxt.x;
+      circles.push({ x0, x1, y: a.y, size: Math.max(a.size, t[i].size) }); done = true; break;
+    }
+    if (done) continue;
     // separate tokens: "יש" "/" "אין" "לי"
     for (let i = 0; i + 2 < t.length; i++) {
       if (t[i].str.replace(/^□/, '') === 'יש' && t[i + 1].str === '/' && /^אין/.test(t[i + 2].str)) {
@@ -179,7 +201,7 @@ export function computeTargets(formPage, { name, id, judge }, measure = s => s.l
   } else {
     // table form: header cells "שם" and "מס' זהות"; values go in the row below, centred
     for (const l of L) {
-      const nameTok = l.toks.find(t => t.str === 'שם');
+      const nameTok = l.toks.find(t => /^ש[םס]$/.test(t.str)); // OCR reads שם as שס
       const idTok = l.toks.find(t => /זהות/.test(t.str));
       if (nameTok && idTok) {
         const idTokens = l.toks.filter(t => /זהות|מס/.test(t.str));
@@ -213,6 +235,17 @@ export function computeTargets(formPage, { name, id, judge }, measure = s => s.l
     if (under) sig = { cx: under.x + under.w / 2, yBottom: under.y - under.size * 0.3, size: lSig.toks[0].size };
   }
   return { old, circles, fields, sig };
+}
+
+// What could not be filled on the form, in words (an unmarked item must never pass unnoticed).
+export function formGaps(formPages, targets) {
+  const items = formPages.flatMap(p => p.lines).filter(l => /השבת/.test(lineText(l)) && /בחיוב/.test(lineText(l))).length;
+  const marked = targets.reduce((n, t) => n + t.circles.length, 0);
+  const gaps = [];
+  if (marked < (items || 1)) gaps.push(items ? `סומנו ${marked} מתוך ${items} סעיפים` : 'הסעיפים לא סומנו');
+  if (!targets.some(t => t.fields.length >= 2)) gaps.push('השם ומספר הזהות לא נכנסו');
+  if (!targets.some(t => t.sig)) gaps.push('לא נמצא המקום לחתימה');
+  return gaps;
 }
 
 // ---------- drawing ----------

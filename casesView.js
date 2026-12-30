@@ -227,6 +227,7 @@ export async function openCase(caseNo) {
     el('p', { className: 'note', textContent: Object.values(STATUS).map(s => `${s.label}: ${s.hint}`).join(' · ') })));
 
   const fromSel = el('select');
+  fromSel.append(el('option', { value: '', textContent: 'ממתי? (לא צוין)', selected: !c.deadline.from }));
   for (const [k, label] of Object.entries(DEADLINE_FROM)) fromSel.append(el('option', { value: k, textContent: label, selected: c.deadline.from === k }));
   fromSel.addEventListener('change', () => { c.deadline.from = fromSel.value; refreshDue(); saveSoon(); });
   v.append(el('div', { className: 'card' }, el('h3', { textContent: 'פרטי התיק' }),

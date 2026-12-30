@@ -2,6 +2,8 @@
 // "לידיעת כב' ..." line are redrawn with the template's own fonts and sizes (like the demand letters).
 import { smartText, bbox, lineFontBase, fontFor, mixedText, patchFontkit } from './pay.mjs';
 import * as TF from './tplfont.mjs';
+import { BLANK } from './notice.mjs';
+import { redactLines, saveClean } from './redact.mjs';
 
 const CASE_RE = /\d{2,6}\s*-\s*\d{2}\s*-\s*\d{2,6}/;
 export const NOTICE_BLUE = [0x4F / 255, 0x89 / 255, 0xD1 / 255]; // the samples' heading colour (Word 4F89D1)
@@ -40,11 +42,11 @@ export function findNoticeSpots(pages) {
 
 const newHeading = (old, f) => {
   let n = old;
-  if (f.judge) n = n.replace(/(מינוי\s+)(.+?)(\s+את\s)/, (_, a, __, c) => a + f.judge + c);
-  if (f.caseNo) n = n.replace(/(\S+)(\s*)\d{2,6}\s*-\s*\d{2}\s*-\s*\d{2,6}/, (_, pre, sp) => (f.prefix || pre) + sp + f.caseNo);
+  n = n.replace(/(מינוי\s+)(.+?)(\s+את\s)/, (_, a, __, c) => a + (f.judge || BLANK) + c);
+  n = n.replace(/(\S+)(\s*)\d{2,6}\s*-\s*\d{2}\s*-\s*\d{2,6}/, (_, pre, sp) => (f.prefix || '') + sp + (f.caseNo || BLANK));
   return n;
 };
-const newBody = (old, f) => f.judgeShort ? old.replace(/(לידיעת\s*כב['׳]\s*)(.+?)(\s*והצדדים)/, (_, a, __, c) => a + f.judgeShort + c) : old;
+const newBody = (old, f) => old.replace(/(לידיעת\s*כב['׳]\s*)(.+?)(\s*והצדדים)/, (_, a, __, c) => a + (f.judgeShort || BLANK) + c);
 
 // f: { court, judge, judgeShort, prefix, caseNo }; color: heading colour [r,g,b] 0..1
 export async function buildNoticePdf({ PDFLib, fontkit }, tplBytes, spots, f, fonts, color = NOTICE_BLUE) {
@@ -57,12 +59,21 @@ export async function buildNoticePdf({ PDFLib, fontkit }, tplBytes, spots, f, fo
   const pf = p => (fontsOf[p] ||= TF.pageFonts(PDFLib, doc, p));
   const layout = (spot, text, size, bold) => mixedText(PDFLib, doc.getPage(spot.page), pf(spot.page), lineFontBase(spot.line), text, size,
     () => fontFor({ PDFLib, fontkit }, doc, bold ? { ...spot.line, bold: true } : spot.line, text, fonts, cache));
-  // left edge of the text block on a page (for lines that must not run past it)
+  // take the other case's text out of the file before writing the new one
+  redactLines(PDFLib, doc, [
+    ...[[spots.court, f.court], [spots.judge, f.judge]].filter(([s, t]) => s && t !== s.text).map(([s]) => s),
+    ...(newHeading(spots.headingText, f) !== spots.headingText ? spots.heading : []),
+    ...(spots.body && newBody(spots.bodyText, f) !== spots.bodyText ? [spots.body] : []),
+  ]);
 
   // court / judge: right-aligned where they were
   for (const [spot, text] of [[spots.court, f.court], [spots.judge, f.judge]]) {
-    if (!spot || !text || text === spot.text) continue;
+    if (!spot || text === spot.text) continue;
     const page = doc.getPage(spot.page), b = bbox(spot.line);
+    if (!text) { // not found in the appointment letter: erase the template's own value, leave the line empty
+      page.drawRectangle({ x: b.x0 - 3, y: b.y - b.size * 0.3, width: b.x1 - b.x0 + 6, height: b.size * 1.25, color: white });
+      continue;
+    }
     const m = await layout(spot, text, b.size, true);
     const x0 = Math.min(b.x0, b.x1 - m.w);
     page.drawRectangle({ x: x0 - 3, y: b.y - b.size * 0.3, width: b.x1 - x0 + 6, height: b.size * 1.25, color: white });
@@ -100,7 +111,7 @@ export async function buildNoticePdf({ PDFLib, fontkit }, tplBytes, spots, f, fo
   }
 
   // "לידיעת כב' ... והצדדים": right-aligned; shrinks a little if it would run past the text block
-  if (spots.body && f.judgeShort) {
+  if (spots.body) {
     const text = newBody(spots.bodyText, f);
     if (text !== spots.bodyText) {
       const spot = spots.body, page = doc.getPage(spot.page), b = bbox(spot.line);
@@ -111,7 +122,7 @@ export async function buildNoticePdf({ PDFLib, fontkit }, tplBytes, spots, f, fo
       m.draw(b.x1 - m.w, b.y, [0, 0, 0]);
     }
   }
-  return doc.save();
+  return saveClean(PDFLib, doc, 'הודעה מטעם המומחית');
 }
 
 // Text block edges per page (left/right of body lines), used for wrapping and fitting.

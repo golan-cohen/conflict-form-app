@@ -2,6 +2,7 @@
 // and fill the user's own letter template (kept only on the device).
 
 import * as TF from './tplfont.mjs';
+import { redactLines, saveClean } from './redact.mjs';
 
 const CASE_RE = /\d{3,6}-\d{2}-\d{2}/;
 const HEADING_BLUE = [46 / 255, 116 / 255, 181 / 255];
@@ -27,14 +28,20 @@ const ROLE_RE = [
 ];
 export function parseParties(pages) {
   const res = { pl: [], def: [], third: [] };
-  let role = null;
+  let role = null, labelX = 0, lastY = 0;
+  // several names on one line: "1. א 2. ב 3. ג"
+  const add = (r, t) => res[r].push(...t.split(/\s+\d+\s*\.\s*(?=[א-ת])/).map(x => x.trim()).filter(Boolean));
   for (const pg of pages.slice(0, 3)) for (const l of pg.lines) {
-    const s = smartText(l).trim();
+    const s = smartText(l).trim(), b = bbox(l);
     let hit = null;
     for (const [r, re] of ROLE_RE) { const m = s.match(re); if (m) { hit = [r, s.slice(m[0].length).trim()]; break; } }
-    if (hit && /^\d+\s*\./.test(hit[1])) { role = hit[0]; res[role].push(hit[1].replace(/^\d+\s*\.\s*/, '')); continue; }
+    if (hit && /^\d+\s*\./.test(hit[1])) { role = hit[0]; add(role, hit[1].replace(/^\d+\s*\.\s*/, '')); labelX = Math.min(...l.toks.filter(t => /תובע|נתבע|צד|צדדים|שלישי/.test(t.str)).map(t => t.x), b.x1); lastY = l.y; continue; }
     const n = s.match(/^\d+\s*\.\s*(.+)/);
-    if (role && n) { res[role].push(n[1].trim()); continue; }
+    if (role && n) { add(role, n[1]); lastY = l.y; continue; }
+    // the last name wrapped to the next line, inside the names column
+    if (role && !hit && lastY - l.y > 0 && lastY - l.y < b.size * 1.6 && b.x1 < labelX - 5 && /^[א-ת"'״׳\s.\-]+$/.test(s) && !/^נגד$/.test(s)) {
+      res[role][res[role].length - 1] += ' ' + s; lastY = l.y; continue;
+    }
     role = null;
   }
   return res;
@@ -50,7 +57,8 @@ export const MODES = {
   third: { label: "שליש לכל צד (תובעים, נתבעים, צד ג')", payers: ['pl', 'def', 'third'], frac: 1 / 3, word: 'שליש משכר הטרחה' },
 };
 
-// pages: from core.readPages. Returns { mode, clause, sure }
+// pages: from core.readPages. Returns { mode, clause, sure }.
+// mode is '' unless the letter says it clearly: the split is never assumed.
 export function detectFeeSplit(pages) {
   // drop margin line numbers: a lone 1-2 digit token far to the right of the rest of its line
   const noMargin = l => {
@@ -66,15 +74,18 @@ export function detectFeeSplit(pages) {
   const hasThird = parseParties(pages).third.length > 0 || /צד(?:די)?\s*ג['׳]|צד\s*שלישי|הצדדים\s*השלישיים/.test(head);
 
   const m = text.match(/בשכ\s*ר[\s\-–]*טרח(?:ת|ה)[^.]{0,250}?(?:יישא|ישאו|יישאו|יחולק|ישולם|יחול)[^.]{0,200}\./);
-  if (!m) return { mode: hasThird ? 'third' : 'half', clause: '', sure: false };
+  if (!m) return { mode: '', clause: '', sure: false };
   const clause = m[0].replace(/\s+/g, ' ').trim();
-  if (/שליש/.test(clause)) return { mode: 'third', clause, sure: true };
-  if (/בחלקים\s*שו(?:ו)?ים|שווה\s*בשווה|מחצית|בחלקים\s*שווים/.test(clause))
+  const unsure = { mode: '', clause, sure: false };
+  if (/%|אחוז|רבע|שני\s*שליש/.test(clause)) return unsure; // a split the presets can't express
+  if (/שליש(?!י)/.test(clause)) return hasThird ? { mode: 'third', clause, sure: true } : unsure;
+  if (/מחצית/.test(clause)) return hasThird ? unsure : { mode: 'half', clause, sure: true };
+  if (/בחלקים\s*שו(?:ו)?ים|שווה\s*בשווה/.test(clause))
     return { mode: hasThird ? 'third' : 'half', clause, sure: true };
   const def = /הנתבע/.test(clause), pl = /התובע/.test(clause);
   if (def && !pl) return { mode: 'def', clause, sure: true };
   if (pl && !def) return { mode: 'pl', clause, sure: true };
-  return { mode: hasThird ? 'third' : 'half', clause, sure: false };
+  return unsure;
 }
 
 // Case type from the decision header, e.g. ת"א
@@ -84,6 +95,7 @@ export function findCaseType(pages, caseNo) {
     if (caseNo && caseNo.split('-').every(part => s.includes(part))) {
       const m = s.match(/([א-ת]{1,3}["״][א-ת])\s*\d/);
       if (m) return m[1].replace('״', '"');
+      if (/ת\s*\.\s*א\s*\.?\s*\d/.test(s)) return 'ת"א';
     }
   }
   return '';
@@ -129,7 +141,11 @@ export function templatePrefix(spots) {
   return l.toks.filter(t => t.x >= numRight - 0.5).sort((a, c) => c.x - a.x).map(t => t.str).join('') || 'ת.א.';
 }
 
-export const headingPrefix = (caseType, spots) => (caseType && caseType !== 'ת"א' ? caseType : templatePrefix(spots));
+// Case type as written in the letters. The template only decides the spelling of ת"א (ת.א. / ת"א);
+// a type that was not found stays empty instead of being copied from the template's case.
+export const casePrefix = (caseType, tplPrefix) => !caseType ? '' : caseType !== 'ת"א' ? caseType
+  : /^ת["״.]?א\.?$/.test(tplPrefix || '') ? tplPrefix : 'ת.א.';
+export const headingPrefix = (caseType, spots) => casePrefix(caseType, templatePrefix(spots));
 
 export const demandFileName = (party, caseNo) => `דרישת תשלום ${FILE_PARTY[party] || party} ${caseNo}.pdf`;
 
@@ -198,6 +214,7 @@ export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { cas
   doc.registerFontkit(patchFontkit(fontkit));
   const cache = {};
   const white = rgb(1, 1, 1);
+  redactLines(PDFLib, doc, [spots.heading, spots.payLine]); // the other case's text leaves the file
   { // heading: blue, bold, underlined, centred where it was
     const page = doc.getPage(spots.heading.page);
     const b = bbox(spots.heading.line);
@@ -211,7 +228,7 @@ export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { cas
     };
     const P = await piece(prefix), N = await piece(caseNo);
     const wP = P.w, wN = N.w;
-    const total = wP + gap + wN, cx = (b.x0 + b.x1) / 2;
+    const total = wP + (prefix ? gap : 0) + wN, cx = (b.x0 + b.x1) / 2;
     const blue = rgb(...HEADING_BLUE);
     N.draw(cx - total / 2, HEADING_BLUE);
     P.draw(cx + total / 2 - wP, HEADING_BLUE);
@@ -225,14 +242,14 @@ export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { cas
     const m = await mixedText(PDFLib, page, pf, lineFontBase(spots.payLine.line), sentence, b.size, () => fontFor({ PDFLib, fontkit }, doc, spots.payLine.line, sentence, fonts, cache));
     m.draw(b.x1 - m.w, b.y, [0, 0, 0]);
   }
-  return doc.save();
+  return saveClean(PDFLib, doc, 'דרישת תשלום');
 }
 
 // Returns [{ party, name, bytes, sentence, prefix }]
 export async function buildDemands(libs, tplBytes, spots, { caseNo, caseType, mode, fee = 8000, vat = 18, names = {} }, fonts) {
   if (!spots.heading || !spots.payLine) throw new Error('לא זיהיתי בתבנית את שורת מספר התיק או את שורת התשלום');
   const amount = amountFor(mode, fee, vat);
-  const prefix = caseType && caseType !== 'ת"א' ? caseType : templatePrefix(spots);
+  const prefix = headingPrefix(caseType, spots);
   const out = [];
   for (const party of MODES[mode].payers) {
     const who = (names[party] || '').trim() || PARTIES[party];

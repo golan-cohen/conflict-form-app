@@ -131,6 +131,9 @@
       <label><span id="caseNoLabel">מספר תיק:</span>
         <input id="caseNo" inputmode="text" autocomplete="off">
       </label>
+      <label>סוג תיק:
+        <input id="caseType" autocomplete="off" placeholder='לא נמצא במינוי, לדוגמה ת"א'>
+      </label>
       <button id="btnShareAll" type="button" class="primary wide">שיתוף כל הקבצים</button>
 
       <div id="formSection">
@@ -140,6 +143,7 @@
             <button id="btnShare" type="button" class="primary">שיתוף</button>
             <button id="btnDownload" type="button">שמירה למכשיר</button>
           </div>
+          <p id="formWarn" class="warn" hidden></p>
           <canvas id="preview"></canvas>
         </div>
       </div>
@@ -161,6 +165,7 @@
         <h2 class="sect">דרישות תשלום</h2>
         <label>חלוקת שכר הטרחה
           <select id="splitMode">
+            <option value="">לא זוהה, נא לבחור</option>
             <option value="half">חצי-חצי (תובעים ונתבעים)</option>
             <option value="def">הנתבעים משלמים הכל</option>
             <option value="pl">התובעים משלמים הכל</option>
@@ -168,7 +173,7 @@
           </select>
         </label>
         <p id="splitClause" class="note"></p>
-        <p id="splitWarn" class="warn" hidden>לא הצלחתי לקבוע בוודאות את החלוקה, נא לבדוק.</p>
+        <p id="splitWarn" class="warn" hidden>החלוקה לא כתובה באופן ברור במינוי, ולכן לא הופקו דרישות תשלום. בחרו את החלוקה כדי להפיק אותן.</p>
         <p id="demandNote" class="note"></p>
         <div id="demandList"></div>
       </div>
