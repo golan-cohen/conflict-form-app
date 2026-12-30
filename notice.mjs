@@ -2,6 +2,7 @@
 // Text is swapped inside the template's own runs, so font, size and colour stay exactly as in the template.
 import { unzipSync, zipSync, strFromU8, strToU8 } from './vendor/fflate.mjs';
 import { casePrefix } from './pay.mjs';
+import { assertNoLeftovers } from './redact.mjs';
 
 const CASE_RE = /\d{2,6}-\d{2}-\d{2,6}/;
 const TITLE_RE = /^(?:כבוד\s+)?((?:סגנית\s+ה?נשיאה|סגן\s+ה?נשיא|הנשיאה|הנשיא|השופטת|השופט|הרשמת|הרשם)(?:\s+(?:הבכירה|הבכיר))?)/;
@@ -68,6 +69,15 @@ export function buildNotice(docx, f) {
     return p;
   });
   files['word/document.xml'] = strToU8(xml);
+  // file properties and comments belong to the template's case
+  if (files['docProps/core.xml']) files['docProps/core.xml'] = strToU8(strFromU8(files['docProps/core.xml'])
+    .replace(/<(dc:title|dc:subject|dc:description|cp:keywords)>[^<]*<\/\1>/g, '<$1></$1>'));
+  const tpl = readNoticeTemplate(docx), texts = [];
+  for (const [n, data] of Object.entries(files)) if (/^(word|docProps)\/[^/]+\.xml$/.test(n)) {
+    const x = strFromU8(data);
+    texts.push(...(x.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || [x]).map(p => unesc(p.replace(/<w:tab\/>|<w:br\/>/g, ' ').replace(/<[^>]*>/g, ''))));
+  }
+  assertNoLeftovers(texts, f, tpl);
   return zipSync(files, { level: 6 });
 }
 

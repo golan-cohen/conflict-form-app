@@ -2,6 +2,7 @@
 // and fill the user's own letter template (kept only on the device).
 
 import * as TF from './tplfont.mjs';
+import { redactLines, saveClean } from './redact.mjs';
 
 const CASE_RE = /\d{3,6}-\d{2}-\d{2}/;
 const HEADING_BLUE = [46 / 255, 116 / 255, 181 / 255];
@@ -213,6 +214,7 @@ export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { cas
   doc.registerFontkit(patchFontkit(fontkit));
   const cache = {};
   const white = rgb(1, 1, 1);
+  redactLines(PDFLib, doc, [spots.heading, spots.payLine]); // the other case's text leaves the file
   { // heading: blue, bold, underlined, centred where it was
     const page = doc.getPage(spots.heading.page);
     const b = bbox(spots.heading.line);
@@ -240,7 +242,7 @@ export async function buildDemandOne({ PDFLib, fontkit }, tplBytes, spots, { cas
     const m = await mixedText(PDFLib, page, pf, lineFontBase(spots.payLine.line), sentence, b.size, () => fontFor({ PDFLib, fontkit }, doc, spots.payLine.line, sentence, fonts, cache));
     m.draw(b.x1 - m.w, b.y, [0, 0, 0]);
   }
-  return doc.save();
+  return saveClean(PDFLib, doc, 'דרישת תשלום');
 }
 
 // Returns [{ party, name, bytes, sentence, prefix }]

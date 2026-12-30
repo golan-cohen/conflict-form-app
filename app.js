@@ -8,6 +8,7 @@ import * as casesView from './casesView.js';
 import { parseCase } from './cases.mjs';
 import * as notice from './notice.mjs';
 import * as NP from './noticePdf.mjs';
+import { assertNoLeftovers } from './redact.mjs';
 import { demandEditor, sentenceOf } from './demandEditor.js';
 import { enableZoom } from './zoom.js';
 import * as nav from './nav.js';
@@ -315,6 +316,14 @@ async function fillForm(bytes, pages, formPage, who) {
   return { out, idxs: fps.map(p => p.index), gaps: core.formGaps(fps, ts) };
 }
 
+// Read the finished PDF back and refuse it if anything of the template's own case is still inside.
+async function checked(bytes, now, old = {}) {
+  const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
+  assertNoLeftovers(pages.flatMap(p => p.lines.flatMap(l => [pay.smartText(l), core.visualLTR(l)])), now, old);
+  return bytes;
+}
+const makeDemand = async (spots, d) => checked(await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, d, serif), d);
+
 async function ensureTemplate() {
   if (!tplCache) {
     const { pages } = await core.readPages(pdfjs, settings.tpl, PDF_OPTS, true);
@@ -368,7 +377,8 @@ async function render() {
         amount: String(pay.amountFor(mode, settings.fee, settings.vat)),
       };
       const d = { party, prefix, sentence: sentenceOf(st), name: pay.demandFileName(party, caseNo) };
-      d.bytes = await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, { caseNo, prefix, sentence: d.sentence }, serif);
+      try { d.bytes = await makeDemand(spots, { caseNo, prefix, sentence: d.sentence }); }
+      catch (e) { console.error(e); $('demandNote').textContent = e.message; break; }
       demandsOut.push(d);
       // card: bold party, editable fields, live preview, share
       const row = document.createElement('div'); row.className = 'demand';
@@ -394,7 +404,7 @@ async function render() {
           clearTimeout(t);
           t = setTimeout(async () => {
             d.sentence = sentenceOf(st);
-            d.bytes = await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, { caseNo, prefix, sentence: d.sentence }, serif);
+            d.bytes = await makeDemand(spots, { caseNo, prefix, sentence: d.sentence });
             await drawPreview(d.bytes, c, 2);
             await saveSession(caseNo);
           }, 250);
@@ -449,7 +459,7 @@ async function regenerate(item, e) {
   const spots = await ensureTemplate();
   const st = { ...item.edit, ...e };
   const sentence = sentenceOf(st), prefix = item.edit.prefix;
-  const bytes = await pay.buildDemandOne({ PDFLib, fontkit }, settings.tpl, spots, { caseNo: item.caseNo, prefix, sentence }, serif);
+  const bytes = await makeDemand(spots, { caseNo: item.caseNo, prefix, sentence });
   return { bytes, caseNo: item.caseNo, name: item.name, edit: { ...st, sentence } };
 }
 
@@ -523,7 +533,8 @@ const noticeName = caseNo => notice.noticeFileName(caseNo, isPdf(settings.notice
 async function makeNotice(f) {
   if (!isPdf(settings.noticeTpl)) return notice.buildNotice(settings.noticeTpl, f);
   await loadFonts();
-  return NP.buildNoticePdf({ PDFLib, fontkit }, settings.noticeTpl, await ensureNoticeSpots(), f, serif, settings.noticeColor || NP.NOTICE_BLUE);
+  const spots = await ensureNoticeSpots();
+  return checked(await NP.buildNoticePdf({ PDFLib, fontkit }, settings.noticeTpl, spots, f, serif, settings.noticeColor || NP.NOTICE_BLUE), f, spots.tpl);
 }
 async function renderNotice(caseNo) {
   noticeOut = null;
@@ -543,7 +554,10 @@ async function renderNotice(caseNo) {
   $('noticePreview').hidden = pdf;
   const canvas = $('noticeCanvas'); enableZoom(canvas).hidden = !pdf;
   const build = async () => {
-    noticeOut = { name: noticeName(caseNo), bytes: await makeNotice(f), edit: { ...f } };
+    noticeOut = null;
+    try {
+      noticeOut = { name: noticeName(caseNo), bytes: await makeNotice(f), edit: { ...f } };
+    } catch (e) { console.error(e); $('noticeNote').textContent = e.message; $('noticeBody').hidden = true; return; }
     if (pdf) await drawPreview(noticeOut.bytes, canvas, noticeSpots.heading[0].page + 1); else showNoticePreview($('noticePreview'), f);
   };
   const box = $('noticeFields'); box.innerHTML = '';
@@ -598,7 +612,17 @@ const outName = o => (o.cat === 'notice'
 const fixSavedNoticeNames = () => hist.allItems().then(async items => {
   for (const it of items) if (it.cat === 'notice' && outName(it) !== it.name) await hist.saveItem({ ...it, name: outName(it) });
 }).catch(console.error);
+// Letters saved before the template's text was really removed may still hide another case's details: re-make them first.
+async function freshen(o) {
+  if (!['notice', 'demand'].includes(o.cat) || !/\.pdf$/i.test(o.name)) return o;
+  try { await checked(o.bytes, { caseNo: o.caseNo }); return o; } catch { /* re-make below */ }
+  const upd = { ...o, ...(await regenerate(o, {})) };
+  await hist.saveItem(upd);
+  return upd;
+}
 async function shareFiles(list) {
+  try { list = await Promise.all(list.map(freshen)); }
+  catch (e) { console.error(e); alert(e.message); return; }
   list = list.map(o => ({ ...o, name: outName(o) }));
   for (const o of list) { // sharing moves the case forward in the case list
     const m = o.name.match(/^(טופס ניגוד עניינים|דרישת תשלום|הודעה).*?(\d{3,6}-\d{2}-\d{2})\.(pdf|docx)$/);

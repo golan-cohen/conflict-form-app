@@ -3,6 +3,7 @@
 import { smartText, bbox, lineFontBase, fontFor, mixedText, patchFontkit } from './pay.mjs';
 import * as TF from './tplfont.mjs';
 import { BLANK } from './notice.mjs';
+import { redactLines, saveClean } from './redact.mjs';
 
 const CASE_RE = /\d{2,6}\s*-\s*\d{2}\s*-\s*\d{2,6}/;
 export const NOTICE_BLUE = [0x4F / 255, 0x89 / 255, 0xD1 / 255]; // the samples' heading colour (Word 4F89D1)
@@ -58,7 +59,12 @@ export async function buildNoticePdf({ PDFLib, fontkit }, tplBytes, spots, f, fo
   const pf = p => (fontsOf[p] ||= TF.pageFonts(PDFLib, doc, p));
   const layout = (spot, text, size, bold) => mixedText(PDFLib, doc.getPage(spot.page), pf(spot.page), lineFontBase(spot.line), text, size,
     () => fontFor({ PDFLib, fontkit }, doc, bold ? { ...spot.line, bold: true } : spot.line, text, fonts, cache));
-  // left edge of the text block on a page (for lines that must not run past it)
+  // take the other case's text out of the file before writing the new one
+  redactLines(PDFLib, doc, [
+    ...[[spots.court, f.court], [spots.judge, f.judge]].filter(([s, t]) => s && t !== s.text).map(([s]) => s),
+    ...(newHeading(spots.headingText, f) !== spots.headingText ? spots.heading : []),
+    ...(spots.body && newBody(spots.bodyText, f) !== spots.bodyText ? [spots.body] : []),
+  ]);
 
   // court / judge: right-aligned where they were
   for (const [spot, text] of [[spots.court, f.court], [spots.judge, f.judge]]) {
@@ -116,7 +122,7 @@ export async function buildNoticePdf({ PDFLib, fontkit }, tplBytes, spots, f, fo
       m.draw(b.x1 - m.w, b.y, [0, 0, 0]);
     }
   }
-  return doc.save();
+  return saveClean(PDFLib, doc, 'הודעה מטעם המומחית');
 }
 
 // Text block edges per page (left/right of body lines), used for wrapping and fitting.

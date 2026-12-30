@@ -24,7 +24,7 @@ function groupLines(items) {
 
 const lineText = l => l.toks.map(t => t.str).join(' ');
 // visual left-to-right string, gluing tokens that touch (keeps numbers like 8204-05-26 intact)
-function visualLTR(l) {
+export function visualLTR(l) {
   const toks = [...l.toks].sort((a, b) => a.x - b.x);
   let s = '', prevEnd = null;
   for (const t of toks) {
