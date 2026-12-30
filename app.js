@@ -253,14 +253,15 @@ async function handleFile(file) {
   if (history.state?.v !== 'result') nav.mark({ v: 'result' });
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
+    const { doc, pages, scanned } = await core.readPages(pdfjs, bytes, PDF_OPTS);
     const formPage = core.findFormPage(pages);
-    current = { bytes, pages, formPage };
+    current = { bytes, doc, pages, formPage };
     const caseNo = core.findCaseNumber(pages, formPage);
     $('caseNo').value = caseNo;
     current.caseType = pay.findCaseType(pages, caseNo);
+    $('caseType').value = current.caseType;
     current.parties = pay.parseParties(pages);
-    current.parsed = parseCase(pages, caseNo);
+    current.parsed = parseCase(pages, caseNo, scanned);
     current.notice = null; // fields of the expert's notice, filled on first render
     try {
       await casesView.upsertFromPdf(current.parsed, current.parties);
@@ -276,13 +277,17 @@ async function handleFile(file) {
     const split = pay.detectFeeSplit(pages);
     $('splitMode').value = split.mode;
     $('splitClause').textContent = split.clause
-      ? `לפי כתב המינוי: "${split.clause}"` : 'לא מצאתי בכתב המינוי סעיף על חלוקת שכר הטרחה, לכן נבחרה ברירת המחדל.';
-    $('splitWarn').hidden = split.sure;
+      ? `לפי כתב המינוי: "${split.clause}"` : 'לא מצאתי בכתב המינוי סעיף על חלוקת שכר הטרחה.';
     $('caseNoLabel').textContent = caseNo ? 'מספר תיק שזוהה:' : 'מספר תיק:';
     await render();
     const msg = [];
     msg.push(formPage ? `טופס ניגוד עניינים נמצא בעמוד ${formPage.index + 1}.` : 'לא מצאתי בקובץ דף הצהרה על ניגוד עניינים.');
     if (!caseNo) msg.push('לא מצאתי מספר תיק, נא להקליד.');
+    const missing = [[current.caseType, 'סוג התיק'], [current.parsed.court, 'בית המשפט'], [current.parsed.judge || current.parsed.judgeOptions.length, 'שם השופט/ת'], [split.mode, 'חלוקת שכר הטרחה']]
+      .filter(([v]) => !v).map(([, l]) => l);
+    if (current.parsed.judgeOptions.length) msg.push('שם השופט/ת לא ודאי ונשאר ריק, יש הצעה לאישור.');
+    if (missing.length) msg.push(`לא נמצאו במינוי ונשארו ריקים: ${missing.join(', ')}.`);
+    if (scanned) msg.push('הקובץ סרוק, ולכן ייתכנו טעויות בקריאת שמות ומספרים.');
     alertStatus(msg.join(' ') + ' בדקו ושתפו.');
   } catch (err) {
     console.error(err); alertStatus('שגיאה בעיבוד הקובץ: ' + err.message);
@@ -307,7 +312,7 @@ async function fillForm(bytes, pages, formPage, who) {
   const sz = (ts.find(t => t.sig) || {}).sig?.size || 10;
   const sigW = Math.max(95, sz * 9) * settings.sigScale / 100;
   const out = await core.buildOutput({ PDFLib, fontkit }, bytes, fps.map(p => p.index), ts, fontBytes, settings.sig, sigW);
-  return { out, idxs: fps.map(p => p.index) };
+  return { out, idxs: fps.map(p => p.index), gaps: core.formGaps(fps, ts) };
 }
 
 async function ensureTemplate() {
@@ -323,17 +328,21 @@ async function render() {
   await loadFonts();
   const caseNo = safe($('caseNo').value);
   const mode = $('splitMode').value;
-  casesView.setPayers(caseNo, pay.MODES[mode].payers).catch(console.error);
+  if (mode) casesView.setPayers(caseNo, pay.MODES[mode].payers).catch(console.error);
+  $('splitWarn').hidden = !!mode;
   $('result').hidden = false; // visible before drawing, so previews get their real width
   // conflict-of-interest form
   formOut = null;
   if (current.formPage) {
     const who = { name: settings.name, id: settings.id };
-    const { out, idxs } = await fillForm(current.bytes, current.pages, current.formPage, who);
+    const { out, idxs, gaps } = await fillForm(current.bytes, current.pages, current.formPage, who);
+    current.formGaps = gaps;
     if (!current.formBase) current.formBase = await core.extractPages({ PDFLib }, current.bytes, idxs);
     formOut = { name: `טופס ניגוד עניינים${caseNo ? ' ' + caseNo : ''}.pdf`, bytes: out, edit: { base: current.formBase, ...who } };
   }
   $('formSection').hidden = !formOut;
+  $('formWarn').hidden = !(formOut && current.formGaps?.length);
+  if (formOut) $('formWarn').textContent = `שימו לב, הטופס לא מולא במלואו: ${(current.formGaps || []).join(', ')}. יש להשלים לפני שליחה.`;
   await renderNotice(caseNo);
   if (formOut) { enableZoom($('preview')); await drawPreview(formOut.bytes, $('preview')); }
   // payment demands
@@ -343,6 +352,8 @@ async function render() {
     $('demandNote').textContent = 'כדי להפיק דרישות תשלום, יש להעלות בהגדרות קובץ דוגמה של דרישת תשלום (פעם אחת).';
   } else if (!caseNo) {
     $('demandNote').textContent = 'נא להקליד מספר תיק כדי להפיק דרישות תשלום.';
+  } else if (!mode) {
+    $('demandNote').textContent = '';
   } else {
     const spots = await ensureTemplate();
     const prefix = pay.headingPrefix(current.caseType, spots);
@@ -414,7 +425,7 @@ async function saveSession(caseNo) {
     await hist.saveItem({ id: ses.demand[d.party], cat: 'demand', caseNo, name: d.name, date: now, bytes: d.bytes,
       edit: { party: d.party, prefix: d.prefix, sentence: d.sentence, ...(current.demandState?.[d.party] || {}) } });
   }
-  for (const [party, id] of Object.entries(ses.demand)) if (!keep.has(party)) { await hist.deleteItem(id); delete ses.demand[party]; }
+  if ($('splitMode').value) for (const [party, id] of Object.entries(ses.demand)) if (!keep.has(party)) { await hist.deleteItem(id); delete ses.demand[party]; }
 }
 
 // Re-make a history file after manual edits.
@@ -465,6 +476,12 @@ async function drawPreview(bytes, canvas, pageNo = 0) {
 
 let timer;
 $('caseNo').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(render, 500); });
+$('caseType').addEventListener('input', () => {
+  if (!current) return;
+  current.caseType = $('caseType').value.trim().replace('״', '"');
+  if (current.notice) current.notice.prefix = pay.casePrefix(current.caseType, current.noticeTplPrefix);
+  clearTimeout(timer); timer = setTimeout(render, 500);
+});
 $('splitMode').addEventListener('change', render);
 for (const id of ['btnDownload', 'btnNoticeDownload']) $(id).textContent = SAVE_LABEL;
 // ---------- drag and drop from the computer: a PDF goes to the form, recordings to transcription ----------
@@ -520,6 +537,7 @@ async function renderNotice(caseNo) {
   sec.hidden = false; $('noticeBody').hidden = false; $('noticeNote').textContent = '';
   const pdf = isPdf(settings.noticeTpl);
   const tpl = pdf ? (await ensureNoticeSpots()).tpl : notice.readNoticeTemplate(settings.noticeTpl);
+  current.noticeTplPrefix = tpl.prefix;
   const f = current.notice ||= notice.noticeFields({ ...current.parsed, caseNo }, current.caseType, tpl);
   f.caseNo = caseNo;
   $('noticePreview').hidden = pdf;
@@ -530,15 +548,42 @@ async function renderNotice(caseNo) {
   };
   const box = $('noticeFields'); box.innerHTML = '';
   for (const [k, label] of [['court', 'בית משפט'], ['judge', 'שופט/ת (כפי שיופיע בכותרת)'], ['judgeShort', "בגוף המכתב: \"לידיעת כב' ...\""]]) {
-    const i = Object.assign(document.createElement('input'), { value: f[k] || '', autocomplete: 'off' });
+    const i = Object.assign(document.createElement('input'), { value: f[k] || '', autocomplete: 'off', placeholder: 'לא נמצא במינוי, נא להשלים' });
     i.addEventListener('input', () => {
       f[k] = i.value.trim();
       if (k === 'judge') { f.judgeShort = notice.judgeTitle(f.judge); box.querySelectorAll('input')[2].value = f.judgeShort; }
       clearTimeout(noticeTimer); noticeTimer = setTimeout(async () => { await build(); await saveSession(caseNo); }, 300);
     });
     const l = document.createElement('label'); l.append(label, i); box.append(l);
+    if (k === 'judge' && !f.judge && current.parsed.judgeOptions?.length) box.append(judgeSuggestions(i));
   }
   await build();
+}
+// The judge's name is not certain: the field stays empty, and each reading is offered next to a picture of
+// the line in the letter. Nothing is filled until one is tapped.
+function judgeSuggestions(input) {
+  const wrap = Object.assign(document.createElement('div'), { className: 'suggest' });
+  wrap.append(Object.assign(document.createElement('p'), { className: 'warn', textContent: 'שם השופט/ת לא ודאי. השוו לצילום מהמינוי ולחצו כדי לאשר, או הקלידו את השם:' }));
+  for (const { name, at } of current.parsed.judgeOptions) {
+    const c = document.createElement('canvas');
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
+    b.addEventListener('click', () => {
+      input.value = name; input.dispatchEvent(new Event('input')); wrap.remove();
+      casesView.upsertFromPdf({ ...current.parsed, judge: name }).catch(console.error);
+    });
+    wrap.append(c, b);
+    drawLine(at, c).catch(e => { console.error(e); c.remove(); });
+  }
+  input.addEventListener('input', () => { if (input.value.trim()) wrap.remove(); });
+  return wrap;
+}
+async function drawLine(at, canvas) {
+  const page = await current.doc.getPage(at.page + 1), scale = 3;
+  const vp = page.getViewport({ scale }), pad = at.size * 1.2;
+  const [x0, y0] = vp.convertToViewportPoint(at.x0 - pad, at.y + at.size + pad * 0.6);
+  const [x1, y1] = vp.convertToViewportPoint(at.x1 + pad, at.y - pad * 0.6);
+  canvas.width = x1 - x0; canvas.height = y1 - y0;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport: page.getViewport({ scale, offsetX: -x0, offsetY: -y0 }) }).promise;
 }
 function showNoticePreview(el, f) {
   el.innerHTML = '';
@@ -604,9 +649,9 @@ async function takeSharedFiles() {
 
 casesView.initCases({
   parsePdf: async (bytes, caseNo) => {
-    const { pages } = await core.readPages(pdfjs, bytes, PDF_OPTS);
+    const { pages, scanned } = await core.readPages(pdfjs, bytes, PDF_OPTS);
     const no = caseNo || core.findCaseNumber(pages, core.findFormPage(pages));
-    return { parsed: parseCase(pages, no), parties: pay.parseParties(pages) };
+    return { parsed: parseCase(pages, no, scanned), parties: pay.parseParties(pages) };
   },
 });
 $('btnCaseBack').addEventListener('click', () => nav.back());

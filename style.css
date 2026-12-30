@@ -260,3 +260,7 @@ body.mode-pdf #homeCases, body.mode-audio #homeCases { display:none !important; 
 @media (min-width:1300px) {
   #histList { grid-template-columns:repeat(3, 1fr); }
 }
+/* a detail that is not certain: a picture of the source line and a button to confirm it */
+.suggest { margin:-4px 0 14px; display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+.suggest canvas { max-width:100%; width:320px; border:1px solid #e3e7ef; border-radius:8px; background:#fff; }
+.suggest .warn { margin:0; }

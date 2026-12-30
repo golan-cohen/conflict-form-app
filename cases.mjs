@@ -11,7 +11,8 @@ function noMargin(l) {
   if (n > 1 && /^\d{1,2}$/.test(toks[n - 1].str) && toks[n - 2].x - (toks[n - 1].x + toks[n - 1].w) > 12) toks = toks.slice(0, -1);
   return { ...l, toks };
 }
-const clean = s => s.replace(/[‎‏‪-‮⁦-⁩]/g, '').replace(/\s+/g, ' ').trim();
+// OCR of scanned letters detaches the geresh: "כב 'השופט" -> "כב' השופט"
+const clean = s => s.replace(/(^|\s)(כב|נ|ואח)\s+['׳]\s*(?=[א-ת])/g, "$1$2' ").replace(/[‎‏‪-‮⁦-⁩]/g, '').replace(/\s+/g, ' ').trim();
 
 // "17/11/2026", "10.9.26", "17.1.27" -> "2026-11-17"
 export function parseNumDate(s) {
@@ -35,20 +36,35 @@ export const DEADLINE_FROM = {
   material: 'ממועד קבלת החומר הרפואי',
 };
 
-export function parseCase(pages, caseNo) {
+export function parseCase(pages, caseNo, scanned = false) {
   const lines = pages.map(p => p.lines.map(l => clean(smartText(noMargin(l)))));
   const head = lines.slice(0, 2).flat();
   const all = lines.flat().join(' ');
-  const out = { caseNo, title: '', court: '', judge: '', apptDate: '', decisionDate: '', deadline: { date: '', days: '', from: '', text: '' } };
+  const out = { caseNo, title: '', court: '', judge: '', judgeOptions: [], apptDate: '', decisionDate: '', deadline: { date: '', days: '', from: '', text: '' } };
 
   // court: "בית משפט השלום בהרצלייה", "בית המשפט המחוזי בתל אביב"
   const court = head.find(s => /^בית\s*(ה)?משפט\s/.test(s) && s.length < 60);
   if (court) out.court = court.replace(/\s*-\s*\d.*$/, '');
 
   // judge: "בפני כב' השופטת יעל מרמור דומב" / "לפני כב' ה שופטת ..."
-  const jm = all.replace(/ה\s+(שופט|נשיא|רשם)/g, 'ה$1')
-    .match(/(?:בפני|לפני|כב['׳]|כבוד)\s*(?:כב['׳]|כבוד)?\s*(סגנית\s*הנשיאה|סגן\s*הנשיא|הנשיאה|הנשיא|השופטת|השופט|הרשמת|הרשם)\s+((?:(?!בהחלטת|בהחלטה|מינה|ה?תובע|ה?נתבע|נגד|מינוי|א\.ג)[א-ת"'׳״\-]+\s*){1,3})/);
-  if (jm) out.judge = `כבוד ${jm[1]} ${jm[2].trim()}`;
+  // Only a full name (2-3 words), from the line where the judge is named. Cited judges must not leak in:
+  // a name without a "before" line is only a suggestion for the user to confirm.
+  const NAME = `(סגנית\\s*הנשיאה|סגן\\s*הנשיא|הנשיאה|הנשיא|השופטת|השופט|הרשמת|הרשם)((?:\\s+(?:הבכירה|הבכיר))?)\\s+((?:(?!בהחלט|מינה|ה?תובע|ה?נתבע|נגד|מינוי|א\\.ג|מיום|תאריך|ביום|בתיק|אשר|את\\s)[א-ת"'׳״\\-]+(?:\\s+|$)){2,3})`;
+  const fix = x => x.replace(/ה\s+(שופט|נשיא|רשם)/g, 'ה$1');
+  const show = m => `כבוד ${clean(m[1] + m[2])} ${m[3].trim()}`;
+  const before = new RegExp(`(?:בפני|לפני)\\s*:?\\s*(?:כב['׳]|כבוד)?\\s*${NAME}`);
+  const named = new RegExp(`(?:כב['׳]|כבוד)\\s*${NAME}`, 'g');
+  const rows = pages.flatMap((p, i) => p.lines.map((l, k) => ({ text: fix(lines[i][k]), at: { page: p.index, y: l.y, x0: Math.min(...l.toks.map(t => t.x)), x1: Math.max(...l.toks.map(t => t.x + t.w)), size: l.toks[0].size } })));
+  const seen = new Map(); // name -> where it is written
+  let sure = 0;
+  for (const r of rows) {
+    const m = r.text.match(before);
+    if (m && !seen.has(show(m))) { seen.set(show(m), r.at); sure++; }
+  }
+  for (const r of rows) for (const m of r.text.matchAll(named)) if (!seen.has(show(m))) seen.set(show(m), r.at);
+  // Certain only when typed text names exactly one judge the case is before. A scan can swap letters, so it only suggests.
+  if (sure === 1 && !scanned) out.judge = [...seen.keys()][0];
+  else out.judgeOptions = [...seen].slice(0, 4).map(([name, at]) => ({ name, at }));
 
   // title: "<first plaintiff> נ' <first defendant>" from the header party list, else the short header title
   const parties = parseParties(pages);
@@ -69,9 +85,8 @@ export function parseCase(pages, caseNo) {
 
   // appointment (letter) date: the date at the top of the letter; decision date: "בהחלטה מיום ..."
   out.apptDate = head.slice(0, 6).map(parseHebDate).find(Boolean) || '';
-  const dm = all.match(/מיום[\s_:,.-]*(\d{1,2}\s*[./]\s*\d{1,2}\s*[./]\s*\d{2,4})/);
+  const dm = all.match(/בהחלט\S*\s+(?:[^\s.\d]+\s+){0,4}?מיום[\s_:,.-]*(\d{1,2}\s*[./]\s*\d{1,2}\s*[./]\s*\d{2,4})/);
   if (dm) out.decisionDate = parseNumDate(dm[1]);
-  if (!out.apptDate) out.apptDate = out.decisionDate;
 
   // deadline: a date ("עד ליום 17.1.27") or a rule ("תוך 45 ימים ממועד הבדיקה")
   const t = all.replace(/(\d)(ימים|יום)/g, '$1 $2');
@@ -86,7 +101,7 @@ export function parseCase(pages, caseNo) {
   if (dm2 && parseNumDate(dm2[1])) out.deadline = { date: parseNumDate(dm2[1]), days: '', from: '', text: sentenceAt(dm2.index, dm2[0].length) };
   else if (rm) {
     const f = rm[2] || '';
-    const from = /בדיק/.test(f) ? 'exam' : /תשלום|שכר|הסדרת/.test(f) ? 'pay' : /חומר|מסמכ/.test(f) ? 'material' : 'appt';
+    const from = /בדיק/.test(f) ? 'exam' : /תשלום|שכר|הסדרת/.test(f) ? 'pay' : /חומר|מסמכ/.test(f) ? 'material' : /היום|מינוי|החלט/.test(f) ? 'appt' : ''; // not stated: left open
     out.deadline = { date: '', days: rm[1], from, text: sentenceAt(rm.index, rm[0].length) };
   }
   return out;
@@ -102,7 +117,7 @@ export function dueDate(c) {
   const base = dl.from === 'exam' ? c.exam?.date
     : dl.from === 'pay' ? latest(Object.values(c.paid || {}).map(p => p.on ? p.date : '')) || ''
     : dl.from === 'material' ? latest(Object.values(c.material || {}).map(p => p.on ? p.date : '')) || ''
-    : c.decisionDate || c.apptDate;
+    : dl.from === 'appt' ? c.decisionDate || c.apptDate : '';
   return base ? addDays(base, dl.days) : '';
 }
 const latest = arr => arr.filter(Boolean).sort().pop();
